@@ -56,7 +56,7 @@ impl Server {
     /// process, and returns the server with a calloop channel that yields
     /// each received command with trailing whitespace removed.
     pub fn bind(path: &Path) -> Result<(Server, Channel<String>), IpcError> {
-        let listener = UnixListener::bind(path).map_err(|source| IpcError::Bind {
+        let listener = bind_listener(path).map_err(|source| IpcError::Bind {
             path: path.to_path_buf(),
             source,
         })?;
@@ -74,6 +74,16 @@ impl Server {
             },
             channel,
         ))
+    }
+}
+
+fn bind_listener(path: &Path) -> io::Result<UnixListener> {
+    match UnixListener::bind(path) {
+        Err(err) if err.kind() == io::ErrorKind::AddrInUse => {
+            fs::remove_file(path)?;
+            UnixListener::bind(path)
+        }
+        result => result,
     }
 }
 
@@ -219,6 +229,18 @@ mod tests {
         stream.write_all(b"open \xff.png\nnext\n").unwrap();
         drop(stream);
         assert_eq!(recv(&channel), "open \u{fffd}.png");
+        assert_eq!(recv(&channel), "next");
+    }
+
+    #[test]
+    fn bind_replaces_stale_socket_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("imv-1.sock");
+        drop(UnixListener::bind(&path).unwrap());
+        assert!(path.exists());
+
+        let (_server, channel) = Server::bind(&path).unwrap();
+        send(&path, "next").unwrap();
         assert_eq!(recv(&channel), "next");
     }
 
