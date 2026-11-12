@@ -243,7 +243,9 @@ impl Viewport {
         self.pan_factor = (x, y);
     }
 
-    /// Places the image in the middle of the window.
+    /// Centers the image on each axis where it is smaller than the window and
+    /// places it by the pan factor where it is larger, as the `center`
+    /// command does.
     pub fn center(&mut self, image: Size) {
         let x = self.window.width as f64 - image.width as f64 * self.scale;
         let y = self.window.height as f64 - image.height as f64 * self.scale;
