@@ -1,7 +1,31 @@
 //! The imv IPC socket, which accepts commands from other processes.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{fs, thread};
+
+use calloop::channel::{self, Channel, Sender};
+
+/// Errors from binding the IPC socket or sending a command to it.
+#[derive(Debug, thiserror::Error)]
+pub enum IpcError {
+    /// The socket could not be created at `path`.
+    #[error("Failed to bind {}: {source}", path.display())]
+    Bind { path: PathBuf, source: io::Error },
+    /// The server thread could not be started.
+    #[error("Failed to start IPC thread: {0}")]
+    Spawn(io::Error),
+    /// No server accepted the connection at `path`.
+    #[error("Failed to connect: {source}")]
+    Connect { path: PathBuf, source: io::Error },
+    /// The command could not be written to the socket.
+    #[error("Failed to write: {0}")]
+    Write(io::Error),
+}
 
 /// Returns the socket path of the imv or imvr instance with process id
 /// `pid`: `$XDG_RUNTIME_DIR/imv-$PID.sock`, or `/tmp/imv-$PID.sock` when
@@ -18,9 +42,109 @@ fn socket_path_in(runtime_dir: Option<&OsStr>, pid: u32) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// A listening IPC socket. Commands from clients arrive on the
+/// [`Channel`] returned by [`Server::bind`]. Dropping the server removes
+/// the socket file and stops accepting clients.
+#[derive(Debug)]
+pub struct Server {
+    path: PathBuf,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Server {
+    /// Binds the socket at `path`, usually [`socket_path`] of the current
+    /// process, and returns the server with a calloop channel that yields
+    /// each received command with trailing whitespace removed.
+    pub fn bind(path: &Path) -> Result<(Server, Channel<String>), IpcError> {
+        let listener = UnixListener::bind(path).map_err(|source| IpcError::Bind {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let (sender, channel) = channel::channel();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let thread_stopped = Arc::clone(&stopped);
+        thread::Builder::new()
+            .name("imvr-ipc".into())
+            .spawn(move || accept_clients(&listener, &sender, &thread_stopped))
+            .map_err(IpcError::Spawn)?;
+        Ok((
+            Server {
+                path: path.to_path_buf(),
+                stopped,
+            },
+            channel,
+        ))
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        // Wake the blocking accept so the thread sees the flag and closes
+        // the listener.
+        let _ = UnixStream::connect(&self.path);
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn accept_clients(listener: &UnixListener, sender: &Sender<String>, stopped: &AtomicBool) {
+    for stream in listener.incoming() {
+        if stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(stream) = stream else { continue };
+        let sender = sender.clone();
+        // A thread per client, as in imv, so an idle client cannot block
+        // others.
+        let _ = thread::Builder::new()
+            .name("imvr-ipc-client".into())
+            .spawn(move || read_commands(stream, &sender));
+    }
+}
+
+fn read_commands(stream: UnixStream, sender: &Sender<String>) {
+    for line in BufReader::new(stream).lines() {
+        let Ok(line) = line else { return };
+        if sender.send(line.trim_end().to_owned()).is_err() {
+            return;
+        }
+    }
+}
+
+/// Sends `command` to the server listening at `path`, terminated by a
+/// newline as imv-msg does.
+pub fn send(path: &Path, command: &str) -> Result<(), IpcError> {
+    let mut stream = UnixStream::connect(path).map_err(|source| IpcError::Connect {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    stream
+        .write_all(format!("{command}\n").as_bytes())
+        .map_err(IpcError::Write)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    fn recv(channel: &Channel<String>) -> String {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match channel.try_recv() {
+                Ok(command) => return command,
+                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                Err(err) => panic!("no command received: {err}"),
+            }
+        }
+    }
+
+    fn bind_in_tempdir() -> (tempfile::TempDir, PathBuf, Server, Channel<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("imv-1.sock");
+        let (server, channel) = Server::bind(&path).unwrap();
+        (dir, path, server, channel)
+    }
 
     #[test]
     fn socket_path_lives_in_runtime_dir() {
@@ -33,5 +157,20 @@ mod tests {
     #[test]
     fn socket_path_falls_back_to_tmp() {
         assert_eq!(socket_path_in(None, 7), PathBuf::from("/tmp/imv-7.sock"));
+    }
+
+    #[test]
+    fn server_yields_command_sent_by_client() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        send(&path, "goto 3").unwrap();
+        assert_eq!(recv(&channel), "goto 3");
+    }
+
+    #[test]
+    fn dropping_server_removes_socket_file() {
+        let (_dir, path, server, _channel) = bind_in_tempdir();
+        assert!(path.exists());
+        drop(server);
+        assert!(!path.exists());
     }
 }
