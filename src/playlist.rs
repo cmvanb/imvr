@@ -181,6 +181,37 @@ impl Playlist {
         };
     }
 
+    /// Removes the entry at zero-based `index`, as `close` does and as the app
+    /// does for an entry that fails to load. When it was selected, the
+    /// selection moves on in the direction of the last move.
+    pub fn remove(&mut self, index: usize) {
+        if index >= self.entries.len() {
+            return;
+        }
+        self.entries.remove(index);
+
+        if index < self.current {
+            self.current -= 1;
+        } else if index == self.current {
+            match self.direction {
+                Direction::Backward => self.step(-1),
+                Direction::Forward if self.current == self.entries.len() => {
+                    self.current = 0;
+                    self.wrapped = true;
+                }
+                Direction::Forward => {}
+            }
+            self.changed = true;
+        }
+    }
+
+    /// Removes every entry, as `close all` does.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.current = 0;
+        self.changed = true;
+    }
+
     /// Reports whether navigation ever wrapped past either end, which ends
     /// the app when `loop_input` is off.
     pub fn wrapped(&self) -> bool {
@@ -460,5 +491,99 @@ mod tests {
 
         assert_eq!(playlist.current(), None);
         assert!(!playlist.take_changed());
+    }
+
+    fn missing(i: usize) -> Entry {
+        Entry::File(PathBuf::from(format!("missing-{i}")))
+    }
+
+    #[test]
+    fn removing_the_current_entry_selects_the_next_one() {
+        let mut playlist = playlist_of(3);
+
+        playlist.remove(0);
+
+        assert_eq!(playlist.current(), Some(&missing(1)));
+        assert!(playlist.take_changed());
+        assert!(!playlist.wrapped());
+    }
+
+    #[test]
+    fn removing_the_current_last_entry_wraps_to_the_first() {
+        let mut playlist = playlist_of(3);
+        playlist.goto(-1);
+
+        playlist.remove(2);
+
+        assert_eq!(playlist.current(), Some(&missing(0)));
+        assert!(playlist.wrapped());
+    }
+
+    #[test]
+    fn removing_the_current_entry_after_moving_back_selects_the_previous_one() {
+        let mut playlist = playlist_of(4);
+        playlist.goto(3);
+        playlist.step(-1);
+
+        playlist.remove(1);
+
+        assert_eq!(playlist.current(), Some(&missing(0)));
+        assert!(!playlist.wrapped());
+    }
+
+    #[test]
+    fn removing_an_earlier_entry_keeps_the_current_one_selected() {
+        let mut playlist = playlist_of(3);
+        playlist.goto(3);
+        playlist.take_changed();
+
+        playlist.remove(0);
+
+        assert_eq!(playlist.current(), Some(&missing(2)));
+        assert_eq!(playlist.index(), 1);
+        assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn removing_a_later_entry_keeps_the_current_one_selected() {
+        let mut playlist = playlist_of(3);
+
+        playlist.remove(2);
+
+        assert_eq!(playlist.current(), Some(&missing(0)));
+        assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn removing_the_only_entry_empties_the_playlist_and_flags_a_wrap() {
+        let mut playlist = playlist_of(1);
+
+        playlist.remove(0);
+
+        assert_eq!(playlist.current(), None);
+        assert!(playlist.take_changed());
+        assert!(playlist.wrapped());
+    }
+
+    #[test]
+    fn removing_an_out_of_range_index_does_nothing() {
+        let mut playlist = playlist_of(2);
+
+        playlist.remove(2);
+
+        assert_eq!(playlist.entries().len(), 2);
+        assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn clearing_empties_the_playlist() {
+        let mut playlist = playlist_of(3);
+        playlist.goto(2);
+
+        playlist.clear();
+
+        assert!(playlist.entries().is_empty());
+        assert_eq!(playlist.index(), 0);
+        assert!(playlist.take_changed());
     }
 }
