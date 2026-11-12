@@ -256,6 +256,26 @@ fn sample_nearest(level: &Level, u: f64, v: f64) -> [f32; 4] {
     level.texel(x, y)
 }
 
+fn sample_bilinear(level: &Level, u: f64, v: f64) -> [f32; 4] {
+    let (x0, x1, fx) = taps(u - 0.5, level.width);
+    let (y0, y1, fy) = taps(v - 0.5, level.height);
+    let lerp = |a: [f32; 4], b: [f32; 4], t: f32| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+    let top = lerp(level.texel(x0, y0), level.texel(x1, y0), fx);
+    let bottom = lerp(level.texel(x0, y1), level.texel(x1, y1), fx);
+    lerp(top, bottom, fy)
+}
+
+/// The two texel indices around `t`, clamped to the edge, and the weight of
+/// the second.
+fn taps(t: f64, len: usize) -> (usize, usize, f32) {
+    let floor = t.floor();
+    let frac = (t - floor) as f32;
+    let last = len as f64 - 1.0;
+    let first = floor.clamp(0.0, last) as usize;
+    let second = (floor + 1.0).clamp(0.0, last) as usize;
+    (first, second, frac)
+}
+
 fn blend(dst: &mut [u8], src: [f32; 4]) {
     let keep = 1.0 - src[3] / 255.0;
     for (d, s) in dst[..3].iter_mut().zip([src[2], src[1], src[0]]) {
@@ -270,7 +290,7 @@ pub fn draw(
     view: &Viewport,
     image: Option<&Texture>,
     background: Background,
-    _upscaling: Upscaling,
+    upscaling: Upscaling,
 ) {
     match background {
         Background::Solid(color) => canvas.fill(color),
@@ -298,7 +318,12 @@ pub fn draw(
             if checks {
                 px.copy_from_slice(&checker(lx, ly));
             }
-            blend(px, sample_nearest(level, lx * su, ly * sv));
+            let (u, v) = (lx * su, ly * sv);
+            let color = match upscaling {
+                Upscaling::Linear => sample_bilinear(level, u, v),
+                Upscaling::NearestNeighbour => sample_nearest(level, u, v),
+            };
+            blend(px, color);
         }
     });
 }
@@ -318,7 +343,7 @@ fn pack(color: Rgb) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewport::Flip;
+    use crate::viewport::{Flip, ZoomAnchor};
 
     #[test]
     fn fill_writes_bgrx_bytes_and_leaves_row_padding() {
@@ -535,5 +560,50 @@ mod tests {
         let seen = probes.map(|(x, y)| at(&frame, x, y));
         let black = Rgb::default();
         assert_eq!(seen, [black, light, light, dark, dark, light, black]);
+    }
+
+    fn close(a: u8, b: u8) -> bool {
+        a.abs_diff(b) <= 1
+    }
+
+    #[test]
+    fn translucent_image_blends_over_background() {
+        let half_red = Bitmap::new(1, 1, vec![255, 0, 0, 128]).unwrap();
+        let frame = render(
+            Size::new(1, 1),
+            &Texture::new(&half_red),
+            |_| {},
+            Background::Solid(GREY),
+            Upscaling::Linear,
+        );
+        let p = at(&frame, 0, 0);
+        assert!(close(p.r, 132) && close(p.g, 4) && close(p.b, 4), "{p:?}");
+    }
+
+    fn upscaled_ramp(upscaling: Upscaling) -> [u8; 4] {
+        let ramp = bitmap(2, &[Rgb::default(), WHITE]);
+        let frame = render(
+            Size::new(4, 2),
+            &Texture::new(&ramp),
+            |v| v.scale_by(Size::new(2, 1), ZoomAnchor::ImageCenter, 2.0),
+            Background::Solid(GREY),
+            upscaling,
+        );
+        [0, 1, 2, 3].map(|x| at(&frame, x, 0).r)
+    }
+
+    #[test]
+    fn linear_upscaling_interpolates_between_texels() {
+        let ramp = upscaled_ramp(Upscaling::Linear);
+        let expected = [0, 64, 191, 255];
+        assert!(
+            ramp.iter().zip(expected).all(|(&a, b)| close(a, b)),
+            "{ramp:?}"
+        );
+    }
+
+    #[test]
+    fn nearest_neighbour_upscaling_repeats_texels() {
+        assert_eq!(upscaled_ramp(Upscaling::NearestNeighbour), [0, 0, 255, 255]);
     }
 }
