@@ -133,6 +133,7 @@ struct Node {
 pub struct Binds {
     root: Node,
     input: Vec<String>,
+    aborting_sequence: bool,
 }
 
 impl Binds {
@@ -168,6 +169,11 @@ impl Binds {
         node.commands = None;
     }
 
+    /// Removes every bind.
+    pub fn clear(&mut self) {
+        self.root = Node::default();
+    }
+
     fn add(&mut self, keys: &[String], command: &str) -> Result<(), BindConflict> {
         let mut node = &mut self.root;
         for (i, key) in keys.iter().enumerate() {
@@ -196,7 +202,16 @@ impl Binds {
 
     /// Feeds one key description, as from [`describe_key`], to the
     /// sequence being typed.
+    /// A second Escape in a row abandons the sequence instead of being
+    /// matched, as imv does.
     pub fn handle_key(&mut self, key: &str) -> KeyMatch<'_> {
+        let escape = key == "Escape";
+        if escape && self.aborting_sequence {
+            self.aborting_sequence = false;
+            self.input.clear();
+            return KeyMatch::None;
+        }
+        self.aborting_sequence = escape;
         self.input.push(key.to_owned());
         let mut node = &self.root;
         for key in &self.input {
@@ -350,6 +365,44 @@ mod tests {
         let mut b = binds(&[("g", "next")]);
         let _ = b.bind(&keys("gx"), "prev");
         assert_eq!(press(&mut b, "g"), Some(vec!["next".to_owned()]));
+    }
+
+    #[test]
+    fn second_escape_in_a_row_aborts_instead_of_matching() {
+        let mut b = binds(&[("<Escape>", "quit")]);
+        b.handle_key("Escape");
+        assert_eq!(b.handle_key("Escape"), KeyMatch::None);
+    }
+
+    #[test]
+    fn third_escape_in_a_row_matches_again() {
+        let mut b = binds(&[("<Escape>", "quit")]);
+        b.handle_key("Escape");
+        b.handle_key("Escape");
+        assert_eq!(press(&mut b, "Escape"), Some(vec!["quit".to_owned()]));
+    }
+
+    #[test]
+    fn escape_after_another_key_does_not_abort() {
+        let mut b = binds(&[("<Escape>", "quit")]);
+        b.handle_key("Escape");
+        b.handle_key("x");
+        assert_eq!(press(&mut b, "Escape"), Some(vec!["quit".to_owned()]));
+    }
+
+    #[test]
+    fn unbinding_a_prefix_keeps_longer_binds() {
+        let mut b = binds(&[("gg", "goto 0")]);
+        b.unbind(&keys("g"));
+        b.handle_key("g");
+        assert_eq!(press(&mut b, "g"), Some(vec!["goto 0".to_owned()]));
+    }
+
+    #[test]
+    fn clear_removes_every_bind() {
+        let mut b = binds(&[("q", "quit"), ("gg", "goto 0")]);
+        b.clear();
+        assert_eq!(b.handle_key("q"), KeyMatch::None);
     }
 
     #[test]
