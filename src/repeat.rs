@@ -1,1 +1,105 @@
 //! Key repeat, driven by key press, key release, and focus events.
+
+use std::time::{Duration, Instant};
+
+/// The compositor's key repeat setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatRate {
+    Disabled,
+    Enabled {
+        /// Time from the press to the first repeat.
+        delay: Duration,
+        /// Time between repeats after the first.
+        interval: Duration,
+    },
+}
+
+/// Repeat state for the keyboard.
+#[derive(Debug)]
+pub struct KeyRepeat<K> {
+    rate: RepeatRate,
+    held: Option<Held<K>>,
+}
+
+#[derive(Debug)]
+struct Held<K> {
+    key: K,
+    due: Instant,
+}
+
+impl<K: Copy + Eq> KeyRepeat<K> {
+    pub fn new(rate: RepeatRate) -> Self {
+        Self { rate, held: None }
+    }
+
+    pub fn press(&mut self, key: K, _repeats: bool, now: Instant) {
+        if let RepeatRate::Enabled { delay, .. } = self.rate {
+            self.held = Some(Held {
+                key,
+                due: now + delay,
+            });
+        }
+    }
+
+    pub fn release(&mut self, key: K) {
+        if self.held.as_ref().is_some_and(|h| h.key == key) {
+            self.held = None;
+        }
+    }
+
+    pub fn poll(&mut self, now: Instant) -> Option<K> {
+        let RepeatRate::Enabled { interval, .. } = self.rate else {
+            return None;
+        };
+        let held = self.held.as_mut()?;
+        if now < held.due {
+            return None;
+        }
+        held.due = now + interval;
+        Some(held.key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const DELAY: Duration = Duration::from_millis(600);
+    const INTERVAL: Duration = Duration::from_millis(40);
+
+    fn repeat() -> KeyRepeat<u32> {
+        KeyRepeat::new(RepeatRate::Enabled {
+            delay: DELAY,
+            interval: INTERVAL,
+        })
+    }
+
+    #[test]
+    fn held_key_repeats_once_delay_has_passed() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        assert_eq!(r.poll(t0 + DELAY), Some(36));
+    }
+
+    #[test]
+    fn repeat_waits_one_interval_after_previous_repeat() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        r.poll(t0 + DELAY);
+        let early = r.poll(t0 + DELAY + INTERVAL - Duration::from_millis(1));
+        let on_time = r.poll(t0 + DELAY + INTERVAL);
+        assert_eq!((early, on_time), (None, Some(36)));
+    }
+
+    #[test]
+    fn tap_handled_in_one_batch_never_repeats() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        r.release(36);
+        assert_eq!(r.poll(t0 + Duration::from_secs(60)), None);
+    }
+}
