@@ -5,6 +5,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopHandle, LoopSignal, RegistrationToken};
 
@@ -45,6 +46,15 @@ pub struct Startup {
 pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
     let mut event_loop: EventLoop<'static, App> = EventLoop::try_new()?;
     let handle = event_loop.handle();
+    // Registered before any thread starts, so every later thread inherits
+    // the blocked mask and only the event loop receives these signals.
+    let stop = event_loop.get_signal();
+    handle
+        .insert_source(
+            Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP])?,
+            move |_, _, _| stop.stop(),
+        )
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let window = Window::open(
         &WindowOptions {
             app_id: startup.app_id.clone(),

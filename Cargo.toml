@@ -18,7 +18,7 @@ path = "src/bin/imvr-msg.rs"
 [dependencies]
 ab_glyph = "0.2.32"
 anyhow = "1.0.104"
-calloop = "0.14.5"
+calloop = { version = "0.14.5", features = ["signals"] }
 fontdb = "0.24.0"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
 jxl-oxide = "0.12.6"
