@@ -4,7 +4,10 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use ::image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+use ::image::codecs::gif::GifDecoder;
+use ::image::codecs::png::PngDecoder;
+use ::image::codecs::webp::WebPDecoder;
+use ::image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use thiserror::Error;
 
 use crate::types::Bitmap;
@@ -62,9 +65,41 @@ pub fn decode_file(path: &Path) -> Result<Image, ImageError> {
 
 /// Decodes an image held in memory, such as data read from stdin.
 pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
-    let mut reader = ImageReader::new(io::Cursor::new(bytes)).with_guessed_format()?;
-    reader.limits(Limits::no_limits());
-    let mut decoder = reader.into_decoder()?;
+    let cursor = || io::Cursor::new(bytes);
+    match ::image::guess_format(bytes) {
+        Ok(ImageFormat::Gif) => animated(unlimited(GifDecoder::new(cursor())?)?),
+        Ok(ImageFormat::Png) => {
+            let decoder = unlimited(PngDecoder::new(cursor())?)?;
+            if decoder.is_apng()? {
+                animated(decoder.apng()?)
+            } else {
+                still(decoder)
+            }
+        }
+        Ok(ImageFormat::WebP) => {
+            let decoder = unlimited(WebPDecoder::new(cursor())?)?;
+            if decoder.has_animation() {
+                animated(decoder)
+            } else {
+                still(decoder)
+            }
+        }
+        Ok(format) => {
+            let mut reader = ImageReader::with_format(cursor(), format);
+            reader.no_limits();
+            still(reader.into_decoder()?)
+        }
+        Err(_) => Err(ImageError::Unsupported),
+    }
+}
+
+// imv imposes no size limits, so large panoramas must load too.
+fn unlimited<D: ImageDecoder>(mut decoder: D) -> Result<D, ImageError> {
+    decoder.set_limits(Limits::no_limits())?;
+    Ok(decoder)
+}
+
+fn still(mut decoder: impl ImageDecoder) -> Result<Image, ImageError> {
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
@@ -76,6 +111,27 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
     })
 }
 
+fn animated<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Image, ImageError> {
+    let mut frames = decoder
+        .into_frames()
+        .map(|frame| {
+            let frame = frame?;
+            Ok(Frame {
+                delay: frame.delay().into(),
+                bitmap: to_bitmap(frame.into_buffer())?,
+            })
+        })
+        .collect::<Result<Vec<_>, ImageError>>()?;
+    match frames.as_mut_slice() {
+        [] => Err(ImageError::Decode("animation has no frames".into())),
+        [only] => {
+            only.delay = Duration::ZERO;
+            Ok(Image { frames })
+        }
+        _ => Ok(Image { frames }),
+    }
+}
+
 fn to_bitmap(image: ::image::RgbaImage) -> Result<Bitmap, ImageError> {
     let (width, height) = image.dimensions();
     Bitmap::new(width, height, image.into_raw()).map_err(|e| ImageError::Decode(Box::new(e)))
@@ -84,8 +140,9 @@ fn to_bitmap(image: ::image::RgbaImage) -> Result<Bitmap, ImageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::codecs::gif::GifEncoder;
     use image::codecs::png::PngEncoder;
-    use image::{ImageEncoder, ImageFormat, Rgba, RgbaImage};
+    use image::{Delay, ImageEncoder, ImageFormat, Rgba, RgbaImage};
     use std::path::PathBuf;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
@@ -148,6 +205,50 @@ mod tests {
         let bitmap = &image.frames()[0].bitmap;
         assert_eq!((bitmap.width(), bitmap.height()), (1, 2));
         assert_eq!(bitmap.pixels(), [RED, BLUE].concat());
+    }
+
+    fn two_frame_gif() -> Vec<u8> {
+        let frames = [(RED, 100), (BLUE, 250)].map(|(color, ms)| {
+            ::image::Frame::from_parts(
+                RgbaImage::from_pixel(2, 2, Rgba(color)),
+                0,
+                0,
+                Delay::from_numer_denom_ms(ms, 1),
+            )
+        });
+        let mut bytes = Vec::new();
+        GifEncoder::new(&mut bytes).encode_frames(frames).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn animated_gif_decodes_every_frame_with_its_delay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("anim.gif");
+        std::fs::write(&path, two_frame_gif()).unwrap();
+
+        let image = decode_file(&path).unwrap();
+
+        let delays: Vec<Duration> = image.frames().iter().map(|f| f.delay).collect();
+        assert_eq!(
+            delays,
+            [Duration::from_millis(100), Duration::from_millis(250)]
+        );
+        assert_eq!(&image.frames()[0].bitmap.pixels()[..4], RED);
+        assert_eq!(&image.frames()[1].bitmap.pixels()[..4], BLUE);
+    }
+
+    #[test]
+    fn single_frame_gif_is_a_still_image() {
+        let mut bytes = Vec::new();
+        let frame =
+            ::image::Frame::from_parts(red_then_blue(), 0, 0, Delay::from_numer_denom_ms(500, 1));
+        GifEncoder::new(&mut bytes).encode_frame(frame).unwrap();
+
+        let image = decode_bytes(&bytes).unwrap();
+
+        assert_eq!(image.frames().len(), 1);
+        assert_eq!(image.frames()[0].delay, Duration::ZERO);
     }
 
     #[test]
