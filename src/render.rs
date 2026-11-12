@@ -685,6 +685,70 @@ pub fn draw(
     draw_image(canvas, &placement, checks, &sampler);
 }
 
+/// Draws a frame with a vector image: the background, then `tree` rendered
+/// straight into the window under the same placement [`draw`] uses, so
+/// edges stay sharp at any zoom.
+pub fn draw_vector(
+    canvas: &mut Canvas,
+    view: &Viewport,
+    tree: &resvg::usvg::Tree,
+    background: Background,
+) {
+    use resvg::tiny_skia::{Pixmap, Transform};
+
+    match background {
+        Background::Solid(color) => canvas.fill(color),
+        Background::Checks => canvas.fill(Rgb::default()),
+    }
+    let size = tree.size().to_int_size();
+    let image = Size::new(size.width(), size.height());
+    let Some(placement) = Placement::new(view, image) else {
+        return;
+    };
+    if background == Background::Checks {
+        canvas.rows_mut().for_each(|(y, row)| {
+            for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                let local = placement.local(x as f64, y as f64);
+                if placement.covers(local) {
+                    px.copy_from_slice(&checker(local.0, local.1));
+                }
+            }
+        });
+    }
+    let Some(mut pixmap) = Pixmap::new(canvas.width, canvas.height) else {
+        return;
+    };
+    // Placement maps window pixels to texels; resvg needs the inverse.
+    let (su, sv) = placement.texels_per_pixel;
+    let (a, b) = (placement.dx.0 * su, placement.dy.0 * su);
+    let (c, d) = (placement.dx.1 * sv, placement.dy.1 * sv);
+    let (tu, tv) = (placement.origin.0 * su, placement.origin.1 * sv);
+    let det = a * d - b * c;
+    if det == 0.0 {
+        return;
+    }
+    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+    let transform = Transform::from_row(
+        ia as f32,
+        ic as f32,
+        ib as f32,
+        id as f32,
+        (-ia * tu - ib * tv) as f32,
+        (-ic * tu - id * tv) as f32,
+    );
+    resvg::render(tree, transform, &mut pixmap.as_mut());
+    let row_len = canvas.width as usize * 4;
+    canvas.rows_mut().for_each(|(y, row)| {
+        let src = &pixmap.data()[y * row_len..][..row_len];
+        for (dst, src) in row.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            let keep = 255 - u16::from(src[3]);
+            for (d, s) in dst[..3].iter_mut().zip([src[2], src[1], src[0]]) {
+                *d = s + ((u16::from(*d) * keep + 127) / 255) as u8;
+            }
+        }
+    });
+}
+
 /// The chequerboard texel under quad point `lx`, `ly`: 8 pixel squares of
 /// light and dark grey, light at the image's top-left corner.
 fn checker(lx: f64, ly: f64) -> [u8; 4] {
@@ -753,6 +817,106 @@ mod tests {
     }
 
     const GREY: Rgb = Rgb { r: 9, g: 9, b: 9 };
+
+    /// A 4x4 SVG: red on the left half, `right` on the right half.
+    fn split_svg(right: &str) -> resvg::usvg::Tree {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+                <rect width="2" height="4" fill="red"/>
+                <rect x="2" width="2" height="4" fill="{right}"/>
+            </svg>"#
+        );
+        resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).unwrap()
+    }
+
+    fn fitted(size: u32) -> Viewport {
+        let mut view = Viewport::new(Size::new(size, size));
+        view.rescale(Size::new(4, 4), ScalingMode::Full);
+        view
+    }
+
+    #[test]
+    fn vector_edge_stays_one_pixel_sharp_when_enlarged() {
+        let mut buf = vec![0u8; 200 * 200 * 4];
+        let mut canvas = Canvas::new(&mut buf, 200, 200, 800).unwrap();
+        draw_vector(
+            &mut canvas,
+            &fitted(200),
+            &split_svg("blue"),
+            Background::Solid(GREY),
+        );
+        let blended = (0..200)
+            .map(|x| canvas.pixel(x, 100))
+            .filter(|&p| p != RED && p != BLUE)
+            .count();
+        assert!(blended <= 1, "{blended} blended pixels across the edge");
+    }
+
+    #[test]
+    fn vector_lands_where_raster_does_when_turned_and_flipped() {
+        let tree = split_svg("blue");
+        let mut view = fitted(40);
+        view.rotate_by(90.0);
+        view.flip(Flip::Horizontal);
+        let sample = |vector: bool| {
+            let mut buf = vec![0u8; 40 * 40 * 4];
+            let mut canvas = Canvas::new(&mut buf, 40, 40, 160).unwrap();
+            if vector {
+                draw_vector(&mut canvas, &view, &tree, Background::Solid(GREY));
+            } else {
+                let bitmap = Bitmap::new(
+                    4,
+                    4,
+                    (0..16)
+                        .flat_map(|i| {
+                            if i % 4 < 2 {
+                                [255, 0, 0, 255]
+                            } else {
+                                [0, 0, 255, 255]
+                            }
+                        })
+                        .collect(),
+                )
+                .unwrap();
+                let texture = Texture::new(&bitmap);
+                draw(
+                    &mut canvas,
+                    &view,
+                    Some(&texture),
+                    Background::Solid(GREY),
+                    Upscaling::NearestNeighbour,
+                );
+            }
+            [(5, 5), (35, 5), (5, 35), (35, 35)].map(|(x, y)| canvas.pixel(x, y))
+        };
+        assert_eq!(sample(true), sample(false));
+    }
+
+    #[test]
+    fn transparent_vector_area_shows_checks() {
+        let mut buf = vec![0u8; 40 * 40 * 4];
+        let mut canvas = Canvas::new(&mut buf, 40, 40, 160).unwrap();
+        draw_vector(
+            &mut canvas,
+            &fitted(40),
+            &split_svg("none"),
+            Background::Checks,
+        );
+        let p = canvas.pixel(30, 20);
+        assert!(
+            p == Rgb {
+                r: 0xcc,
+                g: 0xcc,
+                b: 0xcc
+            } || p
+                == Rgb {
+                    r: 0x80,
+                    g: 0x80,
+                    b: 0x80
+                },
+            "{p:?}"
+        );
+    }
 
     fn pixels(canvas: &Canvas) -> Vec<Rgb> {
         (0..canvas.height())
