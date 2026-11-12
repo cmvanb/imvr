@@ -4,6 +4,8 @@ use std::str::FromStr;
 
 use thiserror::Error;
 
+use crate::types::{Background, ParseError, ScalingMode, Upscaling};
+
 /// Splits a command list on each `;` outside quotes, as imv does for bind
 /// values. Pieces keep their raw text, quotes and surrounding spaces
 /// included. A trailing `;` adds no empty piece.
@@ -118,6 +120,45 @@ pub enum Command {
     Rotate(Rotate),
     /// Mirror the image across an axis.
     Flip(Axis),
+    /// Change the scaling mode and rescale the image.
+    Scaling(Setting<ScalingMode>),
+    /// Change the upscaling method.
+    Upscaling(Setting<Upscaling>),
+    /// Change the slideshow duration.
+    Slideshow(Slideshow),
+    /// Set what is drawn behind the image.
+    Background(Background),
+}
+
+/// A new value for a setting that `next` can cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting<T> {
+    /// Advance to the value after the current one.
+    Next,
+    /// Use this value.
+    To(T),
+}
+
+/// How `slideshow` changes the duration each image is shown, in seconds.
+/// A duration of 0 stops the slideshow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slideshow {
+    /// Add this many seconds, from `+n` or `-n`.
+    Adjust(i64),
+    /// Use this many seconds.
+    Set(u32),
+}
+
+impl Slideshow {
+    /// The duration that results from applying this change to `current`.
+    /// Like imv, an adjustment drops the fraction of `current` first and
+    /// never goes below zero.
+    pub fn apply(self, current: f64) -> f64 {
+        match self {
+            Self::Adjust(seconds) => (current as i64).saturating_add(seconds).max(0) as f64,
+            Self::Set(seconds) => f64::from(seconds),
+        }
+    }
 }
 
 /// How `zoom` changes the scale.
@@ -200,6 +241,24 @@ impl FromStr for Command {
                 ["vertical"] => Axis::Vertical,
                 _ => return Err(CommandError::Usage("flip <horizontal|vertical>")),
             }),
+            "scaling" => Self::Scaling(setting(&args, "scaling <none|shrink|full|crop|next>")?),
+            "upscaling" => {
+                Self::Upscaling(setting(&args, "upscaling <linear|nearest_neighbour|next>")?)
+            }
+            "slideshow" => {
+                const USAGE: &str = "slideshow <+amount|-amount|duration>";
+                Self::Slideshow(match args[..] {
+                    [amount] if amount.starts_with(['+', '-']) => {
+                        Slideshow::Adjust(number(amount, USAGE)?)
+                    }
+                    [amount] => Slideshow::Set(number(amount, USAGE)?),
+                    _ => return Err(CommandError::Usage(USAGE)),
+                })
+            }
+            "background" => match args[..] {
+                [background] => Self::Background(background.parse()?),
+                _ => return Err(CommandError::Usage("background <checks|hex-color>")),
+            },
             "quit" => Self::Quit,
             "fullscreen" => Self::Fullscreen,
             "overlay" => Self::Overlay,
@@ -220,6 +279,17 @@ fn offset(args: &[&str], usage: &'static str) -> Result<i64, CommandError> {
     args.first().map_or(Ok(1), |arg| number(arg, usage))
 }
 
+fn setting<T>(args: &[&str], usage: &'static str) -> Result<Setting<T>, CommandError>
+where
+    T: FromStr<Err = ParseError>,
+{
+    match args {
+        ["next"] => Ok(Setting::Next),
+        [value] => Ok(Setting::To(value.parse()?)),
+        _ => Err(CommandError::Usage(usage)),
+    }
+}
+
 /// A command that cannot be run.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum CommandError {
@@ -232,6 +302,9 @@ pub enum CommandError {
     /// The arguments do not fit the command; holds its usage line.
     #[error("usage: {0}")]
     Usage(&'static str),
+    /// An argument names no valid mode, method, or color.
+    #[error(transparent)]
+    Invalid(#[from] ParseError),
     /// A quote is opened and never closed.
     #[error("unterminated quote in '{0}'")]
     UnterminatedQuote(String),
@@ -240,6 +313,7 @@ pub enum CommandError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::Rgb;
 
     #[test]
     fn split_commands_separates_on_semicolons() {
@@ -437,6 +511,115 @@ mod tests {
         assert_eq!(
             parse("flip"),
             Err(CommandError::Usage("flip <horizontal|vertical>"))
+        );
+    }
+
+    #[test]
+    fn scaling_takes_a_mode_or_next() {
+        let parsed: Vec<Command> = ["scaling crop", "scaling next"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Scaling(Setting::To(ScalingMode::Crop)),
+                Command::Scaling(Setting::Next)
+            ]
+        );
+    }
+
+    #[test]
+    fn scaling_rejects_unknown_mode() {
+        assert!(matches!(
+            parse("scaling fit"),
+            Err(CommandError::Invalid(ParseError { .. }))
+        ));
+    }
+
+    #[test]
+    fn upscaling_takes_a_method_or_next() {
+        let parsed: Vec<Command> = ["upscaling nearest_neighbour", "upscaling next"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Upscaling(Setting::To(Upscaling::NearestNeighbour)),
+                Command::Upscaling(Setting::Next)
+            ]
+        );
+    }
+
+    #[test]
+    fn upscaling_requires_one_argument() {
+        assert_eq!(
+            parse("upscaling"),
+            Err(CommandError::Usage(
+                "upscaling <linear|nearest_neighbour|next>"
+            ))
+        );
+    }
+
+    #[test]
+    fn background_takes_checks_or_hex_color() {
+        let parsed: Vec<Command> = ["background checks", "background #ff8000"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Background(Background::Checks),
+                Command::Background(Background::Solid(Rgb {
+                    r: 0xff,
+                    g: 0x80,
+                    b: 0
+                }))
+            ]
+        );
+    }
+
+    #[test]
+    fn background_rejects_bad_color() {
+        assert!(matches!(
+            parse("background red"),
+            Err(CommandError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn slideshow_signed_amount_adjusts_and_plain_amount_sets() {
+        let parsed: Vec<Command> = ["slideshow +2", "slideshow -1", "slideshow 5"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Slideshow(Slideshow::Adjust(2)),
+                Command::Slideshow(Slideshow::Adjust(-1)),
+                Command::Slideshow(Slideshow::Set(5))
+            ]
+        );
+    }
+
+    #[test]
+    fn slideshow_adjust_truncates_current_duration_and_clamps_at_zero() {
+        let durations = [
+            Slideshow::Adjust(1).apply(2.7),
+            Slideshow::Adjust(-5).apply(3.0),
+            Slideshow::Set(4).apply(9.5),
+        ];
+        assert_eq!(durations, [3.0, 0.0, 4.0]);
+    }
+
+    #[test]
+    fn slideshow_rejects_non_numeric_duration() {
+        assert_eq!(
+            parse("slideshow fast"),
+            Err(CommandError::Usage("slideshow <+amount|-amount|duration>"))
         );
     }
 
