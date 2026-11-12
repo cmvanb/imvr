@@ -147,12 +147,19 @@ impl Texture {
 
 /// Maps window pixels back into the image: where the scaled, rotated, and
 /// mirrored image rectangle covers them, and which texel they show.
+///
+/// Follows imv's GL transform: the quad spans `floor(size * scale)` pixels
+/// from the offset and turns about the integer-truncated center of the
+/// scaled image, rotating clockwise first and mirroring second.
 struct Placement {
     quad_width: f64,
     quad_height: f64,
     texels_per_pixel: (f64, f64),
-    left: f64,
-    top: f64,
+    /// Quad coordinates `(lx, ly)` change by `dx` per window pixel right and
+    /// by `dy` per window pixel down, and equal `origin` at window `(0, 0)`.
+    origin: (f64, f64),
+    dx: (f64, f64),
+    dy: (f64, f64),
 }
 
 impl Placement {
@@ -165,22 +172,81 @@ impl Placement {
             return None;
         }
         let (x, y) = view.offset();
+        let (left, top) = (x as f64, y as f64);
+        let cx = (left + iw * scale / 2.0).trunc();
+        let cy = (top + ih * scale / 2.0).trunc();
+        let (sin, cos) = sin_cos_degrees(view.rotation());
+        let m = if view.mirrored() { -1.0 } else { 1.0 };
+        let dx = (m * cos, -m * sin);
+        let dy = (sin, cos);
+        let origin = (
+            cx - left - dx.0 * cx - dy.0 * cy,
+            cy - top - dx.1 * cx - dy.1 * cy,
+        );
         Some(Self {
             quad_width,
             quad_height,
             texels_per_pixel: (iw / quad_width, ih / quad_height),
-            left: x as f64,
-            top: y as f64,
+            origin,
+            dx,
+            dy,
         })
     }
 
-    /// Position of the window point `px`, `py` within the unrotated scaled
-    /// image rectangle, if it lies inside.
-    fn local(&self, px: f64, py: f64) -> Option<(f64, f64)> {
-        let lx = px - self.left;
-        let ly = py - self.top;
-        let inside = (0.0..self.quad_width).contains(&lx) && (0.0..self.quad_height).contains(&ly);
-        inside.then_some((lx, ly))
+    /// Quad coordinates of the window point `px`, `py`.
+    fn local(&self, px: f64, py: f64) -> (f64, f64) {
+        (
+            self.origin.0 + self.dx.0 * px + self.dy.0 * py,
+            self.origin.1 + self.dx.1 * px + self.dy.1 * py,
+        )
+    }
+
+    fn covers(&self, (lx, ly): (f64, f64)) -> bool {
+        (0.0..self.quad_width).contains(&lx) && (0.0..self.quad_height).contains(&ly)
+    }
+
+    /// Columns of row `y` that may be covered, a pixel wider on each side
+    /// than the exact solution to absorb rounding.
+    fn span(&self, y: usize, width: usize) -> std::ops::Range<usize> {
+        let py = y as f64 + 0.5;
+        let (lx0, ly0) = self.local(0.0, py);
+        let (lo_x, hi_x) = solve_range(lx0, self.dx.0, self.quad_width);
+        let (lo_y, hi_y) = solve_range(ly0, self.dx.1, self.quad_height);
+        let lo = lo_x.max(lo_y) - 1.5;
+        let hi = hi_x.min(hi_y) + 0.5;
+        if lo >= hi {
+            return 0..0;
+        }
+        let start = lo.max(0.0).min(width as f64) as usize;
+        let end = hi.max(0.0).ceil().min(width as f64) as usize;
+        start..end
+    }
+}
+
+/// The `px` range where `0 <= start + slope * px < len`.
+fn solve_range(start: f64, slope: f64, len: f64) -> (f64, f64) {
+    if slope == 0.0 {
+        return if (0.0..len).contains(&start) {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        } else {
+            (0.0, 0.0)
+        };
+    }
+    let a = -start / slope;
+    let b = (len - start) / slope;
+    (a.min(b), a.max(b))
+}
+
+/// Sine and cosine of a clockwise angle, exact for quarter turns so that
+/// they map pixels onto pixels.
+fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
+    let turn = degrees.rem_euclid(360.0);
+    match turn {
+        0.0 => (0.0, 1.0),
+        90.0 => (1.0, 0.0),
+        180.0 => (0.0, -1.0),
+        270.0 => (-1.0, 0.0),
+        _ => turn.to_radians().sin_cos(),
     }
 }
 
@@ -218,11 +284,17 @@ pub fn draw(
     };
     let level = &texture.levels[0];
     let (su, sv) = placement.texels_per_pixel;
+    let width = canvas.width as usize;
     canvas.rows_mut().for_each(|(y, row)| {
         let py = y as f64 + 0.5;
-        for (x, px) in row.chunks_exact_mut(4).enumerate() {
-            if let Some((lx, ly)) = placement.local(x as f64 + 0.5, py) {
-                blend(px, sample_nearest(level, lx * su, ly * sv));
+        for x in placement.span(y, width) {
+            let local = placement.local(x as f64 + 0.5, py);
+            if placement.covers(local) {
+                let (lx, ly) = local;
+                blend(
+                    &mut row[x * 4..x * 4 + 4],
+                    sample_nearest(level, lx * su, ly * sv),
+                );
             }
         }
     });
@@ -235,6 +307,7 @@ fn pack(color: Rgb) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::viewport::Flip;
 
     #[test]
     fn fill_writes_bgrx_bytes_and_leaves_row_padding() {
@@ -355,5 +428,34 @@ mod tests {
             g, g, g, g,
         ];
         assert_eq!(draw_quad(|_| {}), expected);
+    }
+
+    /// The inner 2x2 of a `draw_quad` frame.
+    fn inner(frame: &[Rgb]) -> [Rgb; 4] {
+        [frame[5], frame[6], frame[9], frame[10]]
+    }
+
+    #[test]
+    fn horizontal_flip_mirrors_left_and_right() {
+        let frame = draw_quad(|v| v.flip(Flip::Horizontal));
+        assert_eq!(inner(&frame), [GREEN, RED, WHITE, BLUE]);
+    }
+
+    #[test]
+    fn vertical_flip_mirrors_top_and_bottom() {
+        let frame = draw_quad(|v| v.flip(Flip::Vertical));
+        assert_eq!(inner(&frame), [BLUE, WHITE, RED, GREEN]);
+    }
+
+    #[test]
+    fn rotation_by_90_degrees_turns_clockwise() {
+        let frame = draw_quad(|v| v.rotate_by(90.0));
+        assert_eq!(inner(&frame), [BLUE, RED, WHITE, GREEN]);
+    }
+
+    #[test]
+    fn rotation_by_minus_270_degrees_equals_90() {
+        let frame = draw_quad(|v| v.rotate_by(-270.0));
+        assert_eq!(inner(&frame), [BLUE, RED, WHITE, GREEN]);
     }
 }
