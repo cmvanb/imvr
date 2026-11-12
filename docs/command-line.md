@@ -50,7 +50,7 @@ The help text that `-h` prints:
 
 ```text
 imvr 0.1.0
-An image viewer for Wayland, ported from imv. See imvr(1) for usage.
+An image viewer for Wayland, ported from imv. See README.md and docs/ in the source for usage.
 
 imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
      [-s none|shrink|full|crop] [-t seconds] [-u linear|nearest_neighbour]
@@ -59,10 +59,6 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 imvr is published under the MIT license, as is imv,
 which can be found at https://sr.ht/~exec64/imv
 ```
-
-> [!NOTE]
-> The help text refers to `imvr(1)`. The repository ships no man page.
-> This directory is the documentation.
 
 ## Paths
 
