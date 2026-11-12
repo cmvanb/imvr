@@ -51,6 +51,7 @@ pub struct Viewport {
     x: i32,
     y: i32,
     pan_factor: (f64, f64),
+    locked: bool,
 }
 
 impl Viewport {
@@ -64,6 +65,7 @@ impl Viewport {
             x: 0,
             y: 0,
             pan_factor: (0.5, 0.5),
+            locked: false,
         }
     }
 
@@ -105,6 +107,7 @@ impl Viewport {
             height_ratio
         };
         self.center(image);
+        self.locked = false;
     }
 
     /// Moves the image by `dx`, `dy` screen pixels, as the `pan` command and
@@ -122,6 +125,7 @@ impl Viewport {
             .saturating_add(dy)
             .max(-h)
             .min(self.window.height as i32);
+        self.locked = true;
     }
 
     /// Zooms by `amount` steps of 4%, negative to zoom out, as the `zoom`
@@ -174,6 +178,13 @@ impl Viewport {
         let ratio = self.scale / prev_scale;
         self.x = (self.x as f64 + (x as f64 - x as f64 * ratio)) as i32;
         self.y = (self.y as f64 + (y as f64 - y as f64 * ratio)) as i32;
+        self.locked = true;
+    }
+
+    /// The scale as a whole percentage, truncated, as imv exports it in
+    /// `$imv_scale`.
+    pub fn scale_percent(&self) -> i32 {
+        (self.scale * 100.0) as i32
     }
 
     /// Clockwise rotation in degrees, applied before mirroring.
@@ -211,6 +222,20 @@ impl Viewport {
         self.rotation = 0.0;
     }
 
+    /// Adapts to a new window size, as imv does on every resize. Unless the
+    /// user has zoomed, panned, centered, or chosen actual size since the last
+    /// fit, the image is refitted with `mode`.
+    pub fn resize(&mut self, window: Size, image: Option<Size>, mode: ScalingMode) {
+        self.window = window;
+        if self.locked {
+            return;
+        }
+        if let Some(image) = image {
+            self.center(image);
+            self.rescale(image, mode);
+        }
+    }
+
     /// Sets where an image larger than the window is placed when centered, as
     /// the `initial_pan` option does: 0 shows the left or top edge, 1 the
     /// right or bottom edge. Defaults to 0.5 on both axes.
@@ -224,6 +249,7 @@ impl Viewport {
         let y = self.window.height as f64 - image.height as f64 * self.scale;
         self.x = center_axis(x as i32, self.pan_factor.0);
         self.y = center_axis(y as i32, self.pan_factor.1);
+        self.locked = true;
     }
 
     /// Scales the image to fit inside the window and centers it.
@@ -235,6 +261,7 @@ impl Viewport {
             width_ratio
         };
         self.center(image);
+        self.locked = false;
     }
 
     fn window_is_wider(&self, image: Size) -> bool {
@@ -436,5 +463,51 @@ mod tests {
         v.flip(Flip::Horizontal);
         v.reset_transform();
         assert_eq!((v.mirrored(), v.rotation()), (false, 0.0));
+    }
+
+    #[test]
+    fn resize_refits_image_scaled_to_window() {
+        let image = Size::new(200, 100);
+        let mut v = view(400, 400);
+        v.scale_to_window(image);
+        v.resize(Size::new(600, 400), Some(image), ScalingMode::Full);
+        assert_eq!((v.scale(), v.offset()), (3.0, (0, 50)));
+    }
+
+    #[test]
+    fn resize_keeps_view_after_user_pans() {
+        let image = Size::new(200, 100);
+        let mut v = view(400, 400);
+        v.scale_to_window(image);
+        v.pan(10, 0, image);
+        v.resize(Size::new(600, 400), Some(image), ScalingMode::Full);
+        assert_eq!((v.scale(), v.offset()), (2.0, (10, 100)));
+    }
+
+    #[test]
+    fn resize_keeps_view_after_scale_to_actual() {
+        let image = Size::new(200, 100);
+        let mut v = view(400, 400);
+        v.rescale(image, ScalingMode::None);
+        v.resize(Size::new(600, 400), Some(image), ScalingMode::None);
+        assert_eq!(v.offset(), (100, 150));
+    }
+
+    #[test]
+    fn resize_changes_bounds_used_by_later_fits() {
+        let image = Size::new(200, 100);
+        let mut v = view(400, 400);
+        v.pan(1, 0, image);
+        v.resize(Size::new(100, 100), None, ScalingMode::Full);
+        v.scale_to_window(image);
+        assert_eq!(v.scale(), 0.5);
+    }
+
+    #[test]
+    fn scale_percent_truncates_like_imv_scale() {
+        let image = Size::new(100, 100);
+        let mut v = actual(400, image);
+        v.zoom(image, ZoomAnchor::ImageCenter, 3);
+        assert_eq!(v.scale_percent(), 112);
     }
 }
