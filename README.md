@@ -19,7 +19,7 @@ the cause and the fix.
 
 ## Build and install
 
-You need Rust 1.85 or newer.
+You need Rust 1.88 or newer.
 
 ```sh
 cargo build --release
