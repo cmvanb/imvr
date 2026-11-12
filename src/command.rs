@@ -227,7 +227,12 @@ impl FromStr for Command {
 
     /// Parses one command by its full name, without resolving aliases.
     fn from_str(command: &str) -> Result<Self, Self::Err> {
-        let tokens = scan(command)?;
+        Self::from_tokens(command, &scan(command)?)
+    }
+}
+
+impl Command {
+    fn from_tokens(command: &str, tokens: &[Token]) -> Result<Self, CommandError> {
         let name = tokens.first().ok_or(CommandError::Empty)?;
         let args: Vec<&str> = tokens[1..].iter().map(|t| t.text.as_str()).collect();
         let raw_from = |i: usize| tokens.get(i).map_or("", |t| &command[t.start..]);
@@ -338,6 +343,75 @@ impl FromStr for Command {
     }
 }
 
+const BUILTIN_ALIASES: [(&str, &str); 11] = [
+    ("q", "quit"),
+    ("n", "next"),
+    ("p", "prev"),
+    ("g", "goto"),
+    ("z", "zoom"),
+    ("o", "open"),
+    ("bg", "background"),
+    ("ss", "slideshow"),
+    ("select_rel", "next"),
+    ("select_abs", "goto"),
+    ("scaling_method", "scaling"),
+];
+
+/// Parses commands, resolving imv's built-in aliases and user aliases.
+#[derive(Debug, Clone)]
+pub struct Parser {
+    aliases: Vec<(String, String)>,
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Parser {
+    /// A parser that knows imv's built-in aliases.
+    pub fn new() -> Self {
+        let aliases = BUILTIN_ALIASES
+            .iter()
+            .map(|&(name, target)| (name.to_owned(), target.to_owned()))
+            .collect();
+        Self { aliases }
+    }
+
+    /// Adds an alias from the config's `[aliases]` section. Running `name`
+    /// runs `target` with any extra arguments appended. Command names and
+    /// earlier aliases take precedence over a later alias with the same name.
+    pub fn add_alias(&mut self, name: &str, target: &str) {
+        self.aliases.push((name.to_owned(), target.to_owned()));
+    }
+
+    /// Parses one command, resolving aliases.
+    pub fn parse(&self, command: &str) -> Result<Command, CommandError> {
+        let mut command = command.to_owned();
+        let mut seen: Vec<&str> = Vec::new();
+        loop {
+            let tokens = scan(&command)?;
+            let name = match Command::from_tokens(&command, &tokens) {
+                Err(CommandError::Unknown(name)) => name,
+                parsed => return parsed,
+            };
+            let Some((alias, target)) = self.aliases.iter().find(|(alias, _)| *alias == name)
+            else {
+                return Err(CommandError::Unknown(name));
+            };
+            if seen.contains(&alias.as_str()) {
+                return Err(CommandError::AliasCycle(name));
+            }
+            seen.push(alias);
+            command = match tokens.get(1) {
+                Some(arg) => format!("{target} {}", &command[arg.start..]),
+                None => target.clone(),
+            };
+        }
+    }
+}
+
 fn number<T: FromStr>(arg: &str, usage: &'static str) -> Result<T, CommandError> {
     arg.parse().map_err(|_| CommandError::Usage(usage))
 }
@@ -366,6 +440,9 @@ pub enum CommandError {
     /// No command or alias has this name.
     #[error("unknown command: '{0}'")]
     Unknown(String),
+    /// Resolving this alias leads back to it.
+    #[error("alias '{0}' refers to itself")]
+    AliasCycle(String),
     /// The arguments do not fit the command; holds its usage line.
     #[error("usage: {0}")]
     Usage(&'static str),
@@ -774,6 +851,105 @@ mod tests {
         assert_eq!(
             parse("bind x"),
             Err(CommandError::Usage("bind <keys> <commands>"))
+        );
+    }
+
+    #[test]
+    fn builtin_aliases_resolve_to_imv_commands() {
+        let parser = Parser::new();
+        let parsed: Vec<Command> = [
+            "q",
+            "n 2",
+            "p",
+            "g 3",
+            "z actual",
+            "o a.png",
+            "bg checks",
+            "ss +1",
+            "select_rel -1",
+            "select_abs -1",
+            "scaling_method next",
+        ]
+        .iter()
+        .map(|c| parser.parse(c).unwrap())
+        .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Quit,
+                Command::Next(2),
+                Command::Prev(1),
+                Command::Goto(2),
+                Command::Zoom(Zoom::Actual),
+                Command::Open {
+                    recursive: false,
+                    paths: "a.png".into()
+                },
+                Command::Background(Background::Checks),
+                Command::Slideshow(Slideshow::Adjust(1)),
+                Command::Next(-1),
+                Command::Goto(-1),
+                Command::Scaling(Setting::Next),
+            ]
+        );
+    }
+
+    #[test]
+    fn user_alias_appends_arguments_to_its_target() {
+        let mut parser = Parser::new();
+        parser.add_alias("r", "rotate by");
+        assert_eq!(
+            parser.parse("r 90").unwrap(),
+            Command::Rotate(Rotate::By(90.0))
+        );
+    }
+
+    #[test]
+    fn user_alias_keeps_raw_arguments_for_exec() {
+        let mut parser = Parser::new();
+        parser.add_alias("say", "exec echo");
+        assert_eq!(
+            parser.parse("say 'a  b'").unwrap(),
+            Command::Exec("echo 'a  b'".into())
+        );
+    }
+
+    #[test]
+    fn user_alias_can_target_another_alias() {
+        let mut parser = Parser::new();
+        parser.add_alias("first", "g 1");
+        parser.add_alias("home", "first");
+        assert_eq!(parser.parse("home").unwrap(), Command::Goto(0));
+    }
+
+    #[test]
+    fn user_alias_cannot_shadow_builtin_names() {
+        let mut parser = Parser::new();
+        parser.add_alias("next", "prev");
+        parser.add_alias("q", "next");
+        let parsed: Vec<Command> = ["next", "q"]
+            .iter()
+            .map(|c| parser.parse(c).unwrap())
+            .collect();
+        assert_eq!(parsed, [Command::Next(1), Command::Quit]);
+    }
+
+    #[test]
+    fn alias_cycle_is_an_error() {
+        let mut parser = Parser::new();
+        parser.add_alias("ping", "pong");
+        parser.add_alias("pong", "ping 1");
+        assert_eq!(
+            parser.parse("ping"),
+            Err(CommandError::AliasCycle("ping".into()))
+        );
+    }
+
+    #[test]
+    fn parser_reports_unknown_command() {
+        assert_eq!(
+            Parser::new().parse("x"),
+            Err(CommandError::Unknown("x".into()))
         );
     }
 
