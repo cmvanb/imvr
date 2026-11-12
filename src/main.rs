@@ -9,7 +9,7 @@ use imvr::playlist::{self, Playlist, Recursion, StdinRole};
 const HELP: &str = concat!(
     "imvr ",
     env!("CARGO_PKG_VERSION"),
-    "\nAn image viewer for Wayland, ported from imv. See imvr(1) for usage.\n\n",
+    "\nAn image viewer for Wayland, ported from imv. See README.md and docs/ in the source for usage.\n\n",
     "imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]\n",
     "     [-s none|shrink|full|crop] [-t seconds] [-u linear|nearest_neighbour]\n",
     "     [-w title] [-W width] [-H height] [paths...]\n\n",
