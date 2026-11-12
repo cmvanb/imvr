@@ -74,7 +74,7 @@ e2e_expect_stable() {
     a=$(e2e_index)
     sleep 2
     b=$(e2e_index)
-    if [ "$a" = "$b" ]; then
+    if [ -n "$a" ] && [ "$a" = "$b" ]; then
         echo "PASS $name: index stays at $a"
     else
         echo "FAIL $name: index ran from $a to $b with no input"

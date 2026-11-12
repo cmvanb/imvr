@@ -94,7 +94,7 @@ check "zoom actual" "$(title)" '\[100%\]'
 send close
 check "close after prev selects the previous image" "$(title)" '\[4/4\]'
 send open a5.png
-check "open adds a path" "$(title)" '/4\]|/5\]'
+check "open adds a path" "$(title)" '\[4/5\]'
 send goto 1
 send fullscreen
 check "fullscreen command" "$(fullscreen_mode)" '^1$'
@@ -127,6 +127,11 @@ check "quit exits" "$(kill -0 "$viewer_pid" 2>&1)" 'No such process'
 
 launch "$work/imgs" -n 3 -s none .
 check "-n starts at index" "$(title)" '\[3/5\] .* \[actual size\]$'
+stop
+
+launch "$work/imgs" -f -n 1 .
+sleep 0.5
+check "-n 1 loads the first image" "$(pixel 640 400)" '^255 0 0$'
 stop
 
 launch "$work/imgs" -x .
@@ -190,5 +195,18 @@ if [ "$a" = "255 0 0" ]; then other="0 0 255"; else other="255 0 0"; fi
 send next_frame
 check "next_frame steps a paused animation" "$(pixel 640 400)" "^$other\$"
 stop
+
+if command -v imv-wayland > /dev/null; then
+    (cd "$work/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$work/config" \
+        imv-wayland . > /dev/null 2>&1) &
+    viewer_pid=$!
+    for _ in $(seq 50); do
+        [ -S "$XDG_RUNTIME_DIR/imv-$viewer_pid.sock" ] && [ -n "$(title)" ] && break
+        sleep 0.1
+    done
+    send next
+    check "imvr-msg drives imv" "$(title)" '\[2/5\]'
+    stop
+fi
 
 exit "$failures"
