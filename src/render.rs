@@ -89,6 +89,39 @@ impl<'a> Canvas<'a> {
         });
     }
 
+    /// Blends `color` at `alpha` over the `width` by `height` rectangle at
+    /// `x`, `y`, clipped to the frame.
+    pub(crate) fn blend_rect(
+        &mut self,
+        x: i64,
+        y: i64,
+        width: i64,
+        height: i64,
+        color: Rgb,
+        alpha: u8,
+    ) {
+        let x0 = x.clamp(0, i64::from(self.width)) as usize;
+        let x1 = (x + width).clamp(0, i64::from(self.width)) as usize;
+        let y0 = y.clamp(0, i64::from(self.height)) as usize;
+        let y1 = (y + height).clamp(0, i64::from(self.height)) as usize;
+        let alpha = f32::from(alpha) / 255.0;
+        for row in self.data.chunks_mut(self.stride).take(y1).skip(y0) {
+            for px in row[x0 * 4..x1 * 4].chunks_exact_mut(4) {
+                mix(px, color, alpha);
+            }
+        }
+    }
+
+    /// Blends `color` at `alpha`, from 0 to 1, over the pixel at `x`, `y` if
+    /// it lies in the frame.
+    pub(crate) fn blend_pixel(&mut self, x: i64, y: i64, color: Rgb, alpha: f32) {
+        if !(0..i64::from(self.width)).contains(&x) || !(0..i64::from(self.height)).contains(&y) {
+            return;
+        }
+        let i = y as usize * self.stride + x as usize * 4;
+        mix(&mut self.data[i..i + 4], color, alpha);
+    }
+
     /// Rows as `(y, pixel bytes)` in parallel, without the stride padding.
     fn rows_mut(&mut self) -> impl IndexedParallelIterator<Item = (usize, &mut [u8])> {
         let row_len = self.width as usize * 4;
@@ -661,6 +694,14 @@ fn checker(lx: f64, ly: f64) -> [u8; 4] {
 fn check_color(index: u32) -> [u8; 4] {
     let v = if index % 2 == 1 { 0x80 } else { 0xcc };
     [v, v, v, 255]
+}
+
+fn mix(px: &mut [u8], color: Rgb, alpha: f32) {
+    for (d, c) in px[..3].iter_mut().zip([color.b, color.g, color.r]) {
+        let (d0, c) = (f32::from(*d), f32::from(c));
+        *d = (d0 + (c - d0) * alpha + 0.5) as u8;
+    }
+    px[3] = 255;
 }
 
 fn pack(color: Rgb) -> [u8; 4] {

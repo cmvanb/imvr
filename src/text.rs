@@ -1,8 +1,15 @@
 //! Font loading and text rasterization for the overlay.
 
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::str::FromStr;
 
-use crate::types::ParseError;
+use ab_glyph::{Font as _, FontVec, PxScale, ScaleFont, point};
+use fontdb::{Database, FaceInfo, Family, ID, Query, Style, Weight};
+use thiserror::Error;
+
+use crate::render::Canvas;
+use crate::types::{ParseError, Rgb};
 
 const DEFAULT_SIZE: u32 = 24;
 
@@ -39,6 +46,256 @@ impl FromStr for FontSpec {
     }
 }
 
+/// Where the overlay sits in the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OverlayPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// The overlay's text and look, from the `overlay_*` options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Overlay<'a> {
+    /// Already expanded text; `\n` starts a new line.
+    pub text: &'a str,
+    pub position: OverlayPosition,
+    pub text_color: Rgb,
+    pub text_alpha: u8,
+    pub background_color: Rgb,
+    pub background_alpha: u8,
+}
+
+/// Draws the overlay: a box across the window at the top or bottom, holding
+/// `overlay.text`. `ui_scale` is the output's integer scale factor.
+pub fn draw_overlay(canvas: &mut Canvas, font: &Font, overlay: &Overlay, ui_scale: u32) {
+    let face = font.at_scale(ui_scale);
+    let lines: Vec<&str> = overlay.text.lines().collect();
+    let text_height = (face.line_height * lines.len().max(1)) as i64;
+    let padding = i64::from(PADDING * ui_scale);
+    let y = match overlay.position {
+        OverlayPosition::Top => 0,
+        OverlayPosition::Bottom => i64::from(canvas.height()) - text_height - padding,
+    };
+    canvas.blend_rect(
+        0,
+        y,
+        i64::from(canvas.width()),
+        text_height + padding,
+        overlay.background_color,
+        overlay.background_alpha,
+    );
+    for (i, line) in lines.iter().enumerate() {
+        let top = y + (i * face.line_height) as i64;
+        face.draw_line(
+            canvas,
+            0.0,
+            top,
+            line,
+            overlay.text_color,
+            overlay.text_alpha,
+        );
+    }
+}
+
+/// Space below the overlay text, and below the console line, in pixels at
+/// scale 1.
+const PADDING: u32 = 5;
+
+/// A font that cannot be loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum FontError {
+    #[error("no usable fonts are installed")]
+    NoFonts,
+}
+
+/// A loaded system font at the size the overlay uses.
+pub struct Font {
+    font: FontVec,
+    size: u32,
+}
+
+impl Font {
+    /// Loads the installed font that best matches `spec`. Generic families
+    /// such as `Monospace` resolve as fontconfig configures them; when
+    /// nothing matches, any installed font is used.
+    pub fn load(spec: &FontSpec) -> Result<Self, FontError> {
+        let font = fontconfig_match(&spec.family)
+            .and_then(|(path, index)| load_file(&path, index))
+            .or_else(|| load_installed(&spec.family))
+            .ok_or(FontError::NoFonts)?;
+        Ok(Self {
+            font,
+            size: spec.size,
+        })
+    }
+
+    /// This font sized for an output with integer scale `ui_scale`.
+    fn at_scale(&self, ui_scale: u32) -> Face<'_> {
+        let points = (self.size * ui_scale) as f32;
+        let scale = self
+            .font
+            .pt_to_px_scale(points)
+            .unwrap_or(PxScale::from(points * 96.0 / 72.0));
+        let scaled = self.font.as_scaled(scale);
+        Face {
+            font: &self.font,
+            scale,
+            ascent: scaled.ascent(),
+            line_height: (scaled.ascent() - scaled.descent()).ceil() as usize,
+        }
+    }
+
+    /// Height of one line of text in pixels at `ui_scale`.
+    #[cfg(test)]
+    fn line_height(&self, ui_scale: u32) -> usize {
+        self.at_scale(ui_scale).line_height
+    }
+
+    #[cfg(test)]
+    fn advance(&self, c: char) -> f32 {
+        self.font.h_advance_unscaled(self.font.glyph_id(c))
+    }
+}
+
+/// The font file and face index fontconfig picks for `family`, as pango in
+/// imv would, or `None` when `fc-match` is unavailable.
+fn fontconfig_match(family: &str) -> Option<(PathBuf, u32)> {
+    let mut pattern = String::new();
+    for c in family.chars() {
+        if matches!(c, '\\' | '-' | ':' | ',') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    let output = Command::new("fc-match")
+        .args(["--format=%{file}\n%{index}", "--", &pattern])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    let (file, index) = text.split_once('\n')?;
+    Some((PathBuf::from(file), index.trim().parse().ok()?))
+}
+
+fn load_file(path: &Path, index: u32) -> Option<FontVec> {
+    let mut db = Database::new();
+    db.load_font_file(path).ok()?;
+    let id = db.faces().find(|face| face.index == index)?.id;
+    face_font(&db, id)
+}
+
+/// Scans the installed fonts for the best match to `family`.
+fn load_installed(family: &str) -> Option<FontVec> {
+    let mut db = Database::new();
+    db.load_system_fonts();
+    let mut candidates = find_faces(&db, family);
+    candidates.find_map(|id| face_font(&db, id))
+}
+
+fn face_font(db: &Database, id: ID) -> Option<FontVec> {
+    db.with_face_data(id, |data, index| {
+        FontVec::try_from_vec_and_index(data.to_vec(), index).ok()
+    })
+    .flatten()
+}
+
+/// A font at one pixel size.
+struct Face<'a> {
+    font: &'a FontVec,
+    scale: PxScale,
+    ascent: f32,
+    line_height: usize,
+}
+
+impl Face<'_> {
+    /// Draws one line of `text` with its top-left corner at `x`, `top` and
+    /// returns its advance width.
+    fn draw_line(
+        &self,
+        canvas: &mut Canvas,
+        x: f32,
+        top: i64,
+        text: &str,
+        color: Rgb,
+        alpha: u8,
+    ) -> f32 {
+        let scaled = self.font.as_scaled(self.scale);
+        let baseline = top as f32 + self.ascent;
+        let alpha = f32::from(alpha) / 255.0;
+        let mut pen = x;
+        let mut previous = None;
+        for c in text.chars().filter(|c| !c.is_control()) {
+            let id = scaled.glyph_id(c);
+            if let Some(previous) = previous {
+                pen += scaled.kern(previous, id);
+            }
+            let glyph = id.with_scale_and_position(self.scale, point(pen, baseline));
+            if let Some(outline) = self.font.outline_glyph(glyph) {
+                let bounds = outline.px_bounds();
+                outline.draw(|gx, gy, coverage| {
+                    canvas.blend_pixel(
+                        bounds.min.x as i64 + i64::from(gx),
+                        bounds.min.y as i64 + i64::from(gy),
+                        color,
+                        coverage.min(1.0) * alpha,
+                    );
+                });
+            }
+            pen += scaled.h_advance(id);
+            previous = Some(id);
+        }
+        pen - x
+    }
+}
+
+/// Faces to try for `family`, best first: the family itself matched without
+/// regard to case, then the generic family as fontconfig resolves it, then
+/// every installed face, preferring regular upright faces that are
+/// monospaced exactly when a monospace family was asked for.
+fn find_faces<'a>(db: &'a Database, family: &str) -> impl Iterator<Item = ID> + 'a {
+    let generic = generic_family(family);
+    let want_mono = matches!(generic, Some(Family::Monospace));
+    let named = db
+        .faces()
+        .flat_map(|face| &face.families)
+        .find(|(name, _)| name.eq_ignore_ascii_case(family))
+        .map(|(name, _)| name.as_str());
+    let query = move |family: Family| {
+        db.query(&Query {
+            families: &[family],
+            ..Query::default()
+        })
+    };
+    let preferred = named
+        .and_then(|name| query(Family::Name(name)))
+        .or_else(|| generic.and_then(query));
+    let mut rest: Vec<&FaceInfo> = db.faces().collect();
+    rest.sort_by_key(|face| {
+        (
+            face.monospaced != want_mono,
+            face.style != Style::Normal,
+            face.weight.0.abs_diff(Weight::NORMAL.0),
+        )
+    });
+    preferred
+        .into_iter()
+        .chain(rest.into_iter().map(|face| face.id))
+}
+
+/// The CSS generic family that a fontconfig-style name such as `Monospace`
+/// or `sans` stands for.
+fn generic_family(name: &str) -> Option<Family<'static>> {
+    match name.to_ascii_lowercase().as_str() {
+        "monospace" | "mono" => Some(Family::Monospace),
+        "sans-serif" | "sans serif" | "sans" => Some(Family::SansSerif),
+        "serif" => Some(Family::Serif),
+        "cursive" => Some(Family::Cursive),
+        "fantasy" => Some(Family::Fantasy),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +321,86 @@ mod tests {
     #[test]
     fn font_spec_rejects_non_numeric_size() {
         assert!("Monospace:big".parse::<FontSpec>().is_err());
+    }
+
+    fn load(family: &str) -> Font {
+        Font::load(&FontSpec {
+            family: family.into(),
+            size: 24,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn generic_monospace_family_loads_a_monospaced_font() {
+        let font = load("monospace");
+        assert_eq!(font.advance('i'), font.advance('M'));
+    }
+
+    #[test]
+    fn installed_font_scan_prefers_monospaced_faces_for_monospace() {
+        let mut db = Database::new();
+        db.load_system_fonts();
+        let first = find_faces(&db, "Monospace").next().unwrap();
+        assert!(db.face(first).unwrap().monospaced);
+    }
+
+    #[test]
+    fn unknown_family_falls_back_to_an_installed_font() {
+        assert!(load_installed("No Such Family 7f3a").is_some());
+    }
+
+    const WHITE: Rgb = Rgb {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    const NAVY: Rgb = Rgb {
+        r: 10,
+        g: 20,
+        b: 30,
+    };
+
+    fn overlay(text: &str, position: OverlayPosition) -> Overlay<'_> {
+        Overlay {
+            text,
+            position,
+            text_color: WHITE,
+            text_alpha: 255,
+            background_color: NAVY,
+            background_alpha: 255,
+        }
+    }
+
+    /// Draws with `paint` on a white 200x100 frame and returns the frame.
+    fn paint(paint: impl FnOnce(&mut Canvas)) -> Vec<u8> {
+        let mut buf = vec![255u8; 200 * 100 * 4];
+        let mut canvas = Canvas::new(&mut buf, 200, 100, 800).unwrap();
+        paint(&mut canvas);
+        buf
+    }
+
+    fn at(buf: &[u8], x: usize, y: usize) -> Rgb {
+        let i = y * 800 + x * 4;
+        Rgb {
+            r: buf[i + 2],
+            g: buf[i + 1],
+            b: buf[i],
+        }
+    }
+
+    /// Colors of the right-most column, where short text never reaches.
+    fn right_edge(buf: &[u8]) -> Vec<Rgb> {
+        (0..100).map(|y| at(buf, 199, y)).collect()
+    }
+
+    #[test]
+    fn overlay_box_spans_width_at_top_with_padding_below_text() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_overlay(c, &font, &overlay("a", OverlayPosition::Top), 1));
+        let box_height = font.line_height(1) + 5;
+        let mut expected = vec![NAVY; box_height];
+        expected.resize(100, WHITE);
+        assert_eq!(right_edge(&frame), expected);
     }
 }
