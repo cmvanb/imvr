@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for end-to-end tests in a headless sway.
 
-e2e_root=${E2E_DIR:-/tmp/opencode/imvr-e2e}
+e2e_root=${E2E_DIR:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../..")/target/e2e}
 
 e2e_start_sway() {
     mkdir -p "$e2e_root"

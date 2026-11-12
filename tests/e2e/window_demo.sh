@@ -4,7 +4,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-dir=${WINDOW_E2E_DIR:-/tmp/opencode/window-e2e}
+dir=${WINDOW_E2E_DIR:-$(readlink -f "$(dirname "$0")/../..")/target/e2e/window}
 rm -rf "$dir"
 mkdir -p "$dir"
 
