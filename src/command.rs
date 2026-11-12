@@ -103,6 +103,13 @@ pub enum Command {
     NextFrame,
     /// Toggle playback of an animated image.
     TogglePlaying,
+    /// Move forward by this many images; negative moves back.
+    Next(i64),
+    /// Move back by this many images; negative moves forward.
+    Prev(i64),
+    /// Select an image by zero-based index; negative counts from the end,
+    /// so -1 is the last image. Out-of-range indexes clamp to the ends.
+    Goto(i64),
 }
 
 impl FromStr for Command {
@@ -112,7 +119,17 @@ impl FromStr for Command {
     fn from_str(command: &str) -> Result<Self, Self::Err> {
         let tokens = scan(command)?;
         let name = tokens.first().ok_or(CommandError::Empty)?;
+        let args: Vec<&str> = tokens[1..].iter().map(|t| t.text.as_str()).collect();
         Ok(match name.text.as_str() {
+            "next" => Self::Next(offset(&args, "next [offset]")?),
+            "prev" => Self::Prev(offset(&args, "prev [offset]")?),
+            "goto" => match args[..] {
+                [index] => {
+                    let index: i64 = number(index, "goto <index>")?;
+                    Self::Goto(if index > 0 { index - 1 } else { index })
+                }
+                _ => return Err(CommandError::Usage("goto <index>")),
+            },
             "quit" => Self::Quit,
             "fullscreen" => Self::Fullscreen,
             "overlay" => Self::Overlay,
@@ -125,6 +142,14 @@ impl FromStr for Command {
     }
 }
 
+fn number<T: FromStr>(arg: &str, usage: &'static str) -> Result<T, CommandError> {
+    arg.parse().map_err(|_| CommandError::Usage(usage))
+}
+
+fn offset(args: &[&str], usage: &'static str) -> Result<i64, CommandError> {
+    args.first().map_or(Ok(1), |arg| number(arg, usage))
+}
+
 /// A command that cannot be run.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum CommandError {
@@ -134,6 +159,9 @@ pub enum CommandError {
     /// No command or alias has this name.
     #[error("unknown command: '{0}'")]
     Unknown(String),
+    /// The arguments do not fit the command; holds its usage line.
+    #[error("usage: {0}")]
+    Usage(&'static str),
     /// A quote is opened and never closed.
     #[error("unterminated quote in '{0}'")]
     UnterminatedQuote(String),
@@ -212,6 +240,50 @@ mod tests {
                 Command::TogglePlaying,
             ]
         );
+    }
+
+    #[test]
+    fn next_and_prev_default_to_one_image_and_ignore_extra_arguments() {
+        let parsed: Vec<Command> = ["next", "next -2", "prev", "prev 3 9"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Next(1),
+                Command::Next(-2),
+                Command::Prev(1),
+                Command::Prev(3)
+            ]
+        );
+    }
+
+    #[test]
+    fn next_rejects_non_numeric_offset() {
+        assert_eq!(parse("next two"), Err(CommandError::Usage("next [offset]")));
+    }
+
+    #[test]
+    fn goto_converts_one_based_index_to_zero_based() {
+        assert_eq!(parse("goto 1").unwrap(), Command::Goto(0));
+    }
+
+    #[test]
+    fn goto_negative_index_selects_from_end() {
+        assert_eq!(parse("goto -1").unwrap(), Command::Goto(-1));
+    }
+
+    #[test]
+    fn goto_zero_selects_first_image() {
+        assert_eq!(parse("goto 0").unwrap(), Command::Goto(0));
+    }
+
+    #[test]
+    fn goto_requires_exactly_one_index() {
+        let errors: Vec<_> = ["goto", "goto 1 2"].iter().map(|c| parse(c)).collect();
+        let usage = Err(CommandError::Usage("goto <index>"));
+        assert_eq!(errors, [usage.clone(), usage]);
     }
 
     #[test]
