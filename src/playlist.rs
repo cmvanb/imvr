@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// One image source in the playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,7 @@ pub struct Playlist {
     direction: Direction,
     changed: bool,
     wrapped: bool,
+    loaded_at: Option<SystemTime>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -305,7 +307,28 @@ impl Playlist {
     /// Reports whether the selection changed since the last call, so the app
     /// loads the newly selected entry.
     pub fn take_changed(&mut self) -> bool {
-        std::mem::take(&mut self.changed)
+        let changed = std::mem::take(&mut self.changed);
+        if changed {
+            self.loaded_at = Some(SystemTime::now());
+        }
+        changed
+    }
+
+    /// Reports whether the selected file was modified since it was last
+    /// selected or reported, so the app reloads it. Call it from a timer;
+    /// imv checks once per second.
+    pub fn poll_modified(&mut self) -> bool {
+        let Some(Entry::File(path)) = self.current() else {
+            return false;
+        };
+        let Ok(modified) = path.metadata().and_then(|m| m.modified()) else {
+            return false;
+        };
+        if self.loaded_at.is_some_and(|loaded| modified <= loaded) {
+            return false;
+        }
+        self.loaded_at = Some(modified);
+        true
     }
 }
 
@@ -314,6 +337,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+    use std::time::Duration;
 
     fn touch(dir: &Path, name: &str) -> PathBuf {
         let path = dir.join(name);
@@ -753,5 +777,42 @@ mod tests {
             playlist.select_start("0", Arrival::Streaming),
             StartOutcome::Invalid
         );
+    }
+
+    fn set_mtime(path: &Path, time: SystemTime) {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    #[test]
+    fn current_file_counts_as_modified_once_its_mtime_moves_past_the_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = touch(dir.path(), "a.png");
+        set_mtime(&file, SystemTime::now() - Duration::from_secs(3600));
+        let mut playlist = Playlist::new();
+        playlist.add(&file, Recursion::Flat);
+        assert!(playlist.take_changed());
+
+        assert!(!playlist.poll_modified());
+
+        set_mtime(&file, SystemTime::now() + Duration::from_secs(3600));
+        assert!(playlist.poll_modified());
+        assert!(!playlist.poll_modified());
+    }
+
+    #[test]
+    fn missing_or_stdin_entries_never_count_as_modified() {
+        let mut playlist = Playlist::new();
+        playlist.add("-", Recursion::Flat);
+        playlist.add("missing", Recursion::Flat);
+        playlist.take_changed();
+
+        assert!(!playlist.poll_modified());
+        playlist.step(1);
+        assert!(!playlist.poll_modified());
     }
 }
