@@ -86,6 +86,23 @@ impl Viewport {
         self.center(image);
     }
 
+    /// Moves the image by `dx`, `dy` screen pixels, as the `pan` command and
+    /// mouse drag do, stopping once it would leave the window entirely.
+    pub fn pan(&mut self, dx: i32, dy: i32, image: Size) {
+        let w = (image.width as f64 * self.scale) as i32;
+        let h = (image.height as f64 * self.scale) as i32;
+        self.x = self
+            .x
+            .saturating_add(dx)
+            .max(-w)
+            .min(self.window.width as i32);
+        self.y = self
+            .y
+            .saturating_add(dy)
+            .max(-h)
+            .min(self.window.height as i32);
+    }
+
     /// Sets where an image larger than the window is placed when centered, as
     /// the `initial_pan` option does: 0 shows the left or top edge, 1 the
     /// right or bottom edge. Defaults to 0.5 on both axes.
@@ -204,5 +221,23 @@ mod tests {
         let mut v = view(400, 400);
         v.rescale(Size::new(100, 50), ScalingMode::Crop);
         assert_eq!((v.scale(), v.offset()), (8.0, (-200, 0)));
+    }
+
+    #[test]
+    fn pan_moves_offset() {
+        let mut v = view(400, 400);
+        let image = Size::new(100, 100);
+        v.scale_to_actual(image);
+        v.pan(10, -20, image);
+        assert_eq!(v.offset(), (160, 130));
+    }
+
+    #[test]
+    fn pan_stops_with_image_just_off_screen() {
+        let mut v = view(400, 400);
+        let image = Size::new(100, 50);
+        v.scale_to_actual(image);
+        v.pan(1000, -1000, image);
+        assert_eq!(v.offset(), (400, -50));
     }
 }
