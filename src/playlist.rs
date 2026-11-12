@@ -1,1 +1,245 @@
 //! The ordered list of open image paths and the current selection.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// One image source in the playlist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    /// A file, stored canonicalized when it exists.
+    File(PathBuf),
+    /// Image data read from standard input, given as `-`.
+    Stdin,
+}
+
+impl fmt::Display for Entry {
+    /// Prints the path, or `-` for stdin, as `imv -l` and `$imv_current_file` do.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File(path) => write!(f, "{}", path.display()),
+            Self::Stdin => f.write_str("-"),
+        }
+    }
+}
+
+/// Whether adding a directory descends into its subdirectories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Recursion {
+    /// Add only the files directly inside the directory.
+    #[default]
+    Flat,
+    /// Add files in all nested subdirectories too.
+    Recursive,
+}
+
+/// The ordered list of entries and which one is shown.
+#[derive(Debug, Default)]
+pub struct Playlist {
+    entries: Vec<Entry>,
+    current: usize,
+    changed: bool,
+}
+
+impl Playlist {
+    /// An empty playlist.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds `path`: `-` adds stdin, a directory adds its files, anything else
+    /// is added as a file whether or not it exists.
+    pub fn add(&mut self, path: impl AsRef<Path>, recursion: Recursion) {
+        let path = path.as_ref();
+        if path.as_os_str() == "-" {
+            self.push(Entry::Stdin);
+        } else if path.is_dir() {
+            self.add_dir(path, recursion, &mut Vec::new());
+        } else {
+            self.push_file(path);
+        }
+    }
+
+    fn add_dir(&mut self, dir: &Path, recursion: Recursion, ancestors: &mut Vec<PathBuf>) {
+        let Ok(canonical) = dir.canonicalize() else {
+            return;
+        };
+        // A symlink back to an ancestor would otherwise recurse forever.
+        if ancestors.contains(&canonical) {
+            return;
+        }
+        let Ok(read_dir) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut names: Vec<_> = read_dir
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name())
+            .collect();
+        names.sort_by(|a, b| a.as_encoded_bytes().cmp(b.as_encoded_bytes()));
+
+        ancestors.push(canonical);
+        for name in names {
+            let child = dir.join(name);
+            let Ok(metadata) = child.metadata() else {
+                continue;
+            };
+            if !metadata.is_dir() {
+                self.push_file(&child);
+            } else if recursion == Recursion::Recursive {
+                self.add_dir(&child, recursion, ancestors);
+            }
+        }
+        ancestors.pop();
+    }
+
+    fn push_file(&mut self, path: &Path) {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        self.push(Entry::File(path));
+    }
+
+    fn push(&mut self, entry: Entry) {
+        self.entries.push(entry);
+        if self.entries.len() == 1 {
+            self.current = 0;
+            self.changed = true;
+        }
+    }
+
+    /// All entries in order, as `-l` lists them at exit.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The selected entry, or `None` when the playlist is empty.
+    pub fn current(&self) -> Option<&Entry> {
+        self.entries.get(self.current)
+    }
+
+    /// Reports whether the selection changed since the last call, so the app
+    /// loads the newly selected entry.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+
+    fn touch(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, b"x").unwrap();
+        path
+    }
+
+    #[test]
+    fn adding_a_file_selects_it_by_its_canonical_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = touch(dir.path(), "a.png");
+        let mut playlist = Playlist::new();
+
+        playlist.add(dir.path().join(".").join("a.png"), Recursion::Flat);
+
+        assert_eq!(
+            playlist.current(),
+            Some(&Entry::File(file.canonicalize().unwrap()))
+        );
+        assert!(playlist.take_changed());
+    }
+
+    #[test]
+    fn adding_a_missing_path_keeps_it_verbatim() {
+        let mut playlist = Playlist::new();
+
+        playlist.add("no/such/file.png", Recursion::Flat);
+
+        assert_eq!(
+            playlist.current(),
+            Some(&Entry::File(PathBuf::from("no/such/file.png")))
+        );
+    }
+
+    #[test]
+    fn adding_dash_adds_stdin() {
+        let mut playlist = Playlist::new();
+
+        playlist.add("-", Recursion::Flat);
+
+        assert_eq!(playlist.current(), Some(&Entry::Stdin));
+        assert_eq!(playlist.current().unwrap().to_string(), "-");
+    }
+
+    fn names(playlist: &Playlist, root: &Path) -> Vec<String> {
+        let root = root.canonicalize().unwrap();
+        playlist
+            .entries()
+            .iter()
+            .map(|entry| match entry {
+                Entry::File(path) => path.strip_prefix(&root).unwrap().display().to_string(),
+                Entry::Stdin => "-".to_owned(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn adding_a_directory_adds_its_files_in_byte_order_including_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b.png", "B.png", ".hidden.png", "a.png", "_x.png"] {
+            touch(dir.path(), name);
+        }
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        touch(&dir.path().join("sub"), "c.png");
+        let mut playlist = Playlist::new();
+
+        playlist.add(dir.path(), Recursion::Flat);
+
+        assert_eq!(
+            names(&playlist, dir.path()),
+            [".hidden.png", "B.png", "_x.png", "a.png", "b.png"]
+        );
+    }
+
+    #[test]
+    fn recursive_add_descends_depth_first_in_sorted_order() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "a.png");
+        fs::create_dir_all(dir.path().join("m/n")).unwrap();
+        touch(&dir.path().join("m"), "b.png");
+        touch(&dir.path().join("m/n"), "c.png");
+        touch(dir.path(), "z.png");
+        let mut playlist = Playlist::new();
+
+        playlist.add(dir.path(), Recursion::Recursive);
+
+        assert_eq!(
+            names(&playlist, dir.path()),
+            ["a.png", "m/b.png", "m/n/c.png", "z.png"]
+        );
+    }
+
+    #[test]
+    fn adding_the_same_file_twice_keeps_both_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = touch(dir.path(), "a.png");
+        let mut playlist = Playlist::new();
+
+        playlist.add(&file, Recursion::Flat);
+        playlist.add(&file, Recursion::Flat);
+
+        assert_eq!(names(&playlist, dir.path()), ["a.png", "a.png"]);
+    }
+
+    #[test]
+    fn directory_expansion_skips_broken_symlinks_and_symlink_cycles() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "a.png");
+        std::os::unix::fs::symlink("missing.png", dir.path().join("broken.png")).unwrap();
+        std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
+        let mut playlist = Playlist::new();
+
+        playlist.add(dir.path(), Recursion::Recursive);
+
+        assert_eq!(names(&playlist, dir.path()), ["a.png"]);
+    }
+}
