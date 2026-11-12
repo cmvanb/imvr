@@ -58,6 +58,7 @@ pub struct Frame {
 #[derive(Debug, Clone)]
 pub struct Image {
     frames: Vec<Frame>,
+    vector: Option<Arc<usvg::Tree>>,
 }
 
 impl Image {
@@ -67,12 +68,21 @@ impl Image {
             [only] => only.delay = Duration::ZERO,
             _ => {}
         }
-        Ok(Self { frames })
+        Ok(Self {
+            frames,
+            vector: None,
+        })
     }
 
     /// The frames in display order; never empty.
     pub fn frames(&self) -> &[Frame] {
         &self.frames
+    }
+
+    /// The vector drawing of an SVG, to draw sharp at any zoom. Its only
+    /// frame holds the drawing rendered at its own size.
+    pub fn vector(&self) -> Option<&usvg::Tree> {
+        self.vector.as_deref()
     }
 }
 
@@ -380,6 +390,7 @@ fn svg(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
             bitmap,
             delay: Duration::ZERO,
         }],
+        vector: Some(Arc::new(tree)),
     })
 }
 
@@ -393,12 +404,10 @@ fn still(mut decoder: impl ImageDecoder) -> Result<Image, ImageError> {
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
-    Ok(Image {
-        frames: vec![Frame {
-            bitmap: to_bitmap(image.into_rgba8())?,
-            delay: Duration::ZERO,
-        }],
-    })
+    Image::from_frames(vec![Frame {
+        bitmap: to_bitmap(image.into_rgba8())?,
+        delay: Duration::ZERO,
+    }])
 }
 
 fn animated<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Image, ImageError> {
@@ -617,6 +626,22 @@ mod tests {
         assert_eq!((bitmap.width(), bitmap.height()), (4, 2));
         assert_eq!(&bitmap.pixels()[..4], RED);
         assert_eq!(&bitmap.pixels()[12..16], BLUE);
+    }
+
+    #[test]
+    fn svg_keeps_its_vector_drawing() {
+        let image = decode_bytes(SVG.as_bytes()).unwrap();
+        let size = image.vector().map(|tree| tree.size());
+        assert_eq!(size.map(|s| (s.width(), s.height())), Some((4.0, 2.0)));
+    }
+
+    #[test]
+    fn raster_image_has_no_vector_drawing() {
+        let mut bytes = Vec::new();
+        red_then_blue()
+            .write_with_encoder(PngEncoder::new(&mut bytes))
+            .unwrap();
+        assert!(decode_bytes(&bytes).unwrap().vector().is_none());
     }
 
     // `cjxl -d 0` of a 2x1 image, red then blue; no JPEG XL encoder exists
