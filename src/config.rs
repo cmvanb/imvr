@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_config_has_imv_defaults() {
+    fn empty_config_has_defaults() {
         let o = Config::parse("").options;
         let got = (
             o.width,
@@ -550,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn boolean_options_use_imv_truthy_words() {
+    fn boolean_options_use_truthy_words() {
         let o = options(
             "fullscreen = yes\noverlay = on\nrecursive = 1\nloop_input = no\n\
              list_files_at_exit = true\noverlay_position_bottom = TRUE\n",
@@ -567,7 +567,7 @@ mod tests {
     }
 
     #[test]
-    fn enum_options_parse_imv_names() {
+    fn enum_options_parse_names() {
         let o = options("scaling_mode = crop\nupscaling_method = nearest_neighbour\n");
         assert_eq!(
             (o.scaling_mode, o.upscaling_method),
@@ -608,10 +608,10 @@ mod tests {
 
     #[test]
     fn text_options_are_kept_verbatim() {
-        let o = options("overlay_text = $imvr_current_file\ntitle_text = imv: $(date)\n");
+        let o = options("overlay_text = $imvr_current_file\ntitle_text = imvr: $(date)\n");
         assert_eq!(
             (o.overlay_text.as_str(), o.title_text.as_str()),
-            ("$imvr_current_file", "imv: $(date)")
+            ("$imvr_current_file", "imvr: $(date)")
         );
     }
 
@@ -794,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn default_title_matches_imv() {
+    fn default_title_matches_template() {
         assert_eq!(
             Options::default().title_text,
             "imvr - [${imvr_current_index}/${imvr_file_count}] [${imvr_width}x${imvr_height}] \
@@ -803,7 +803,7 @@ mod tests {
     }
 
     #[test]
-    fn config_path_prefers_imv_config_variable() {
+    fn config_path_prefers_config_variable() {
         let found = lookup(
             &[("imvr_config", "/custom"), ("HOME", "/home/u")],
             &["/custom", "/home/u/.config/imvr/config"],
@@ -812,7 +812,7 @@ mod tests {
     }
 
     #[test]
-    fn config_path_skips_unreadable_candidates_in_imv_order() {
+    fn config_path_skips_unreadable_candidates_in_order() {
         let found = lookup(
             &[("imvr_config", "/missing"), ("HOME", "/home/u")],
             &[

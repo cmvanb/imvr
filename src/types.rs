@@ -226,7 +226,7 @@ mod tests {
     use std::str::FromStr;
 
     #[test]
-    fn scaling_mode_parses_imv_names() {
+    fn scaling_mode_parses_names() {
         let parsed: Vec<ScalingMode> = ["none", "shrink", "full", "crop"]
             .iter()
             .map(|s| ScalingMode::from_str(s).unwrap())
@@ -248,12 +248,12 @@ mod tests {
     }
 
     #[test]
-    fn scaling_mode_next_cycles_in_imv_order() {
+    fn scaling_mode_next_cycles_in_order() {
         assert_eq!(ScalingMode::Crop.next(), ScalingMode::None);
     }
 
     #[test]
-    fn scaling_mode_label_matches_imv_env_text() {
+    fn scaling_mode_label_matches_env_text() {
         assert_eq!(ScalingMode::Full.label(), "scale to fit");
     }
 
@@ -299,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn bool_accepts_imv_truthy_words_only() {
+    fn bool_accepts_truthy_words_only() {
         let truthy: Vec<bool> = ["1", "yes", "true", "on", "TRUE", "0"]
             .iter()
             .map(|s| parse_bool(s))

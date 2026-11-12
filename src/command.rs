@@ -860,7 +860,7 @@ mod tests {
     }
 
     #[test]
-    fn builtin_aliases_resolve_to_imv_commands() {
+    fn builtin_aliases_resolve_to_commands() {
         let parser = Parser::new();
         let parsed: Vec<Command> = [
             "q",

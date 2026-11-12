@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn send_writes_command_and_newline_like_imv_msg() {
+    fn send_writes_command_and_newline() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("imvr-1.sock");
         let listener = UnixListener::bind(&path).unwrap();
@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn send_accepts_command_of_imv_msg_maximum_length() {
+    fn send_accepts_command_of_maximum_length() {
         let (_dir, path, _server, channel) = bind_in_tempdir();
         let command = "x".repeat(4094);
         send(&path, &command).unwrap();
@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn send_rejects_command_longer_than_imv_msg_allows() {
+    fn send_rejects_command_longer_than_maximum() {
         let (_dir, path, _server, _channel) = bind_in_tempdir();
         let err = send(&path, &"x".repeat(4095)).unwrap_err();
         assert!(

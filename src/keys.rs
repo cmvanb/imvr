@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_match_imv_bind_table() {
+    fn defaults_match_builtin_bind_table() {
         let mut b = Binds::with_defaults();
         let got: Vec<_> = ["q", "Left", "bracketright", "Shift+plus", "minus", "space"]
             .iter()

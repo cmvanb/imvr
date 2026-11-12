@@ -554,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn vars_format_values_as_imv_does() {
+    fn vars_format_values_for_export() {
         let vars = snapshot().vars();
         assert_eq!(
             vars.map(|(_, value)| value),
@@ -604,7 +604,7 @@ mod tests {
     }
 
     #[test]
-    fn default_overlay_expands_imv_variables() {
+    fn default_overlay_expands_viewer_variables() {
         assert_eq!(
             expand(DEFAULT_OVERLAY_TEXT),
             "[3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
@@ -694,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn shell_sees_imv_variables() {
+    fn shell_sees_viewer_variables() {
         assert_eq!(
             expand(r#""$(echo "$imvr_current_file")" [$(echo $imvr_width)]"#),
             "/pics/cat.png [640]"

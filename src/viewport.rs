@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn scale_percent_truncates_like_imv_scale() {
+    fn scale_percent_truncates() {
         let image = Size::new(100, 100);
         let mut v = actual(400, image);
         v.zoom(image, ZoomAnchor::ImageCenter, 3);
