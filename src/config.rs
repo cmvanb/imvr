@@ -738,6 +738,26 @@ mod tests {
     }
 
     #[test]
+    fn user_config_parses_without_diagnostics() {
+        let config = Config::parse(include_str!("../tests/fixtures/user_config"));
+        assert_eq!(config.diagnostics, []);
+    }
+
+    #[test]
+    fn user_config_binds_load_into_an_empty_table() {
+        let config = Config::parse(include_str!("../tests/fixtures/user_config"));
+        let mut binds = crate::keys::Binds::new();
+        for (keys, commands) in &config.binds {
+            let keys: crate::keys::KeySequence = keys.parse().unwrap();
+            binds.bind(&keys, commands).unwrap();
+        }
+        assert_eq!(
+            (config.options.suppress_default_binds, config.binds.len()),
+            (true, 25)
+        );
+    }
+
+    #[test]
     fn default_title_matches_imv() {
         assert_eq!(
             Options::default().title_text,
