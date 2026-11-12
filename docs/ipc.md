@@ -1,27 +1,25 @@
 # IPC protocol and imvr-msg
 
 Each running imvr accepts commands from other processes over a Unix
-socket. The socket path and the wire format are imv's, so `imv-msg` can
-drive imvr and `imvr-msg` can drive imv. This page mirrors `src/ipc.rs`
-and `src/bin/imvr-msg.rs`.
+socket. This page mirrors `src/ipc.rs` and `src/bin/imvr-msg.rs`.
 
 ## Socket
 
 The socket path for the viewer with process id `PID`:
 
 ```text
-$XDG_RUNTIME_DIR/imv-PID.sock
+$XDG_RUNTIME_DIR/imvr-PID.sock
 ```
 
-Without `XDG_RUNTIME_DIR`, the path is `/tmp/imv-PID.sock`. An empty
-`XDG_RUNTIME_DIR` gives `/imv-PID.sock`, as in imv.
+Without `XDG_RUNTIME_DIR`, the path is `/tmp/imvr-PID.sock`. An empty
+`XDG_RUNTIME_DIR` gives `/imvr-PID.sock`.
 
 - imvr creates the socket at startup and removes it at exit.
-- A socket file that no server answers on is replaced.
+- imvr replaces a socket file that no server answers on.
 - If another live server answers on the path, imvr logs
   `Another instance already listens on <path>`, leaves that socket alone,
   and runs without IPC.
-- If the socket cannot be created, imvr logs `Failed to bind <path>` and
+- If imvr fails to create the socket, it logs `Failed to bind <path>` and
   runs without IPC.
 
 ## Wire format
@@ -30,7 +28,7 @@ Without `XDG_RUNTIME_DIR`, the path is `/tmp/imv-PID.sock`. An empty
 - Each line, ended by `\n`, is one command. Two commands in one write are
   two commands.
 - imvr removes trailing whitespace, so `\r\n` line ends work.
-- Blank lines are skipped.
+- imvr skips blank lines.
 - Bytes that are not UTF-8 become U+FFFD.
 - Text after the last `\n` is a command when the client closes the
   connection.
@@ -56,7 +54,7 @@ splits the text again. Quote the command for the shell, and put quotes
 meant for imvr inside:
 
 ```sh
-imvr-msg "$imv_pid" open "'my photo.png'"
+imvr-msg "$imvr_pid" open "'my photo.png'"
 ```
 
 ### Exit status and messages
@@ -70,9 +68,8 @@ imvr-msg "$imv_pid" open "'my photo.png'"
 | Command longer than 4094 bytes | `Command cannot be longer than 4096` | 1 |
 | Write to the socket fails | `Failed to write: <reason>` | 1 |
 
-The usage status and the length limit match `imv-msg`. The limit comes
-from `imv-msg`'s 4096-byte buffer, which also holds the newline and the
-terminating zero.
+The 4094-byte limit leaves room in a 4096-byte buffer for the newline and
+a terminating zero byte.
 
-`exec` commands get the viewer's process id in `$imv_pid`. See
+`exec` commands get the viewer's process id in `$imvr_pid`. See
 [Environment variables](environment.md).
