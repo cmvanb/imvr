@@ -564,6 +564,31 @@ mod tests {
     }
 
     #[test]
+    fn loader_results_arrive_through_a_calloop_event_loop() {
+        let (mut loader, results) = Loader::spawn().unwrap();
+        let mut event_loop: calloop::EventLoop<Vec<RequestId>> =
+            calloop::EventLoop::try_new().unwrap();
+        event_loop
+            .handle()
+            .insert_source(results, |event, _, received| {
+                if let calloop::channel::Event::Msg(loaded) = event {
+                    received.push(loaded.id);
+                }
+            })
+            .unwrap();
+
+        let id = loader.request(Source::Memory(Arc::from(png_bytes())));
+        let mut received = Vec::new();
+        while received.is_empty() {
+            event_loop
+                .dispatch(Duration::from_secs(5), &mut received)
+                .unwrap();
+        }
+
+        assert_eq!(received, [id]);
+    }
+
+    #[test]
     fn newer_request_supersedes_one_still_waiting() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("slow.png");
