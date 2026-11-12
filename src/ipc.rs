@@ -1,4 +1,4 @@
-//! The imv IPC socket, which accepts commands from other processes.
+//! The IPC socket, which accepts commands from other processes.
 
 use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Write};
@@ -10,8 +10,8 @@ use std::{fs, thread};
 
 use calloop::channel::{self, Channel, Sender};
 
-/// The longest command in bytes that [`send`] accepts, the limit of
-/// imv-msg's 4096 byte buffer.
+/// The longest command in bytes that [`send`] accepts: a 4096 byte buffer
+/// less the newline and a terminating NUL.
 pub const MAX_COMMAND_LEN: usize = 4094;
 
 /// Errors from binding the IPC socket or sending a command to it.
@@ -30,7 +30,7 @@ pub enum IpcError {
     #[error("Failed to connect")]
     Connect { path: PathBuf, source: io::Error },
     /// The command exceeds [`MAX_COMMAND_LEN`] bytes.
-    // imv-msg's message, which counts its buffer size, not the command.
+    // The message states the buffer size, not the command limit.
     #[error("Command cannot be longer than 4096")]
     CommandTooLong { len: usize },
     /// The command could not be written to the socket.
@@ -38,7 +38,7 @@ pub enum IpcError {
     Write(#[source] io::Error),
 }
 
-/// Returns the socket path of the imv or imvr instance with process id
+/// Returns the socket path of the imvr instance with process id
 /// `pid`: `$XDG_RUNTIME_DIR/imvr-$PID.sock`, or `/tmp/imvr-$PID.sock` when
 /// `XDG_RUNTIME_DIR` is unset.
 pub fn socket_path(pid: u32) -> PathBuf {
@@ -46,8 +46,7 @@ pub fn socket_path(pid: u32) -> PathBuf {
 }
 
 fn socket_path_in(runtime_dir: Option<&OsStr>, pid: u32) -> PathBuf {
-    // Concatenate like imv's snprintf so an empty XDG_RUNTIME_DIR yields
-    // the same "/imvr-$PID.sock" path.
+    // Concatenate so an empty XDG_RUNTIME_DIR yields "/imvr-$PID.sock".
     let mut path = runtime_dir.unwrap_or(OsStr::new("/tmp")).to_os_string();
     path.push(format!("/imvr-{pid}.sock"));
     PathBuf::from(path)
@@ -121,8 +120,7 @@ fn accept_clients(listener: &UnixListener, sender: &Sender<String>, stopped: &At
         }
         let Ok(stream) = stream else { continue };
         let sender = sender.clone();
-        // A thread per client, as in imv, so an idle client cannot block
-        // others.
+        // A thread per client so an idle client cannot block others.
         let _ = thread::Builder::new()
             .name("imvr-ipc-client".into())
             .spawn(move || read_commands(stream, &sender));
@@ -144,7 +142,7 @@ fn read_commands(stream: UnixStream, sender: &Sender<String>) {
 }
 
 /// Sends `command` to the server listening at `path`, terminated by a
-/// newline as imv-msg does.
+/// newline.
 pub fn send(path: &Path, command: &str) -> Result<(), IpcError> {
     if command.len() > MAX_COMMAND_LEN {
         return Err(IpcError::CommandTooLong { len: command.len() });

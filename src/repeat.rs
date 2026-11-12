@@ -1,11 +1,9 @@
 //! Key repeat, driven by key press, key release, and focus events.
 //!
-//! Wayland leaves key repeat to the client. imv armed a repeat timer after
-//! a display roundtrip that could already have dispatched the key's release,
-//! so a quick tap while the viewer lagged repeated forever. It also ignored
-//! focus loss. Here the held key is the only state: release and focus loss
-//! clear it, and a repeat is due only while it exists, so a released key
-//! cannot repeat whatever order events arrive in.
+//! Wayland leaves key repeat to the client. The held key is the only state:
+//! release and focus loss clear it, and a repeat is due only while it
+//! exists. A released key therefore never repeats, whatever order events
+//! arrive in, even when the viewer lags behind the compositor.
 //!
 //! The event loop feeds events in, arms one timer for [`KeyRepeat::deadline`],
 //! and calls [`KeyRepeat::poll`] when it fires.

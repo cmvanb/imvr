@@ -1,4 +1,4 @@
-//! Sends a command to a running imv or imvr instance over its IPC socket.
+//! Sends a command to a running imvr instance over its IPC socket.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
