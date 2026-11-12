@@ -794,14 +794,16 @@ impl App {
                 Ok(canvas) => canvas,
                 Err(err) => return log(&err.to_string()),
             };
-            let texture = shown.as_ref().map(|s| &s.texture);
-            render::draw(
-                &mut canvas,
-                viewport,
-                texture,
-                options.background,
-                options.upscaling_method,
-            );
+            match shown.as_ref().and_then(|s| s.image.vector()) {
+                Some(tree) => render::draw_vector(&mut canvas, viewport, tree, options.background),
+                None => render::draw(
+                    &mut canvas,
+                    viewport,
+                    shown.as_ref().map(|s| &s.texture),
+                    options.background,
+                    options.upscaling_method,
+                ),
+            }
             let Some(font) = font else { return };
             if let Some(text) = &overlay_text {
                 let overlay = Overlay {
