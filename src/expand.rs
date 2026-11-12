@@ -108,11 +108,11 @@ impl Word {
     }
 
     fn push_literal(&mut self, c: char, quoted: bool) {
-        if let Some(Piece::Literal { text, quoted: q }) = self.pieces.last_mut() {
-            if *q == quoted {
-                text.push(c);
-                return;
-            }
+        if let Some(Piece::Literal { text, quoted: q }) = self.pieces.last_mut()
+            && *q == quoted
+        {
+            text.push(c);
+            return;
         }
         self.pieces.push(Piece::Literal {
             text: c.to_string(),
@@ -495,10 +495,10 @@ impl Snapshot<'_> {
     /// The value of variable `name`: an `imv_*` variable from this snapshot,
     /// else the process environment, else empty.
     fn lookup(&self, name: &str) -> String {
-        if name.starts_with("imv_") {
-            if let Some((_, value)) = self.vars().into_iter().find(|(var, _)| *var == name) {
-                return value;
-            }
+        if name.starts_with("imv_")
+            && let Some((_, value)) = self.vars().into_iter().find(|(var, _)| *var == name)
+        {
+            return value;
         }
         std::env::var(name).unwrap_or_default()
     }

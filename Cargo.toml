@@ -2,7 +2,7 @@
 name = "imvr"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT"
 description = "Image viewer for Wayland, a Rust port of imv"
 readme = "README.md"

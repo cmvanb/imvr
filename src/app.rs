@@ -509,11 +509,11 @@ impl App {
         };
         self.repeat_timer = self.arm(due, |app| {
             app.repeat_timer = None;
-            if app.repeat.poll(Instant::now()).is_some() {
-                if let Some(press) = app.repeat_press.clone() {
-                    app.on_key(&press);
-                    app.refresh();
-                }
+            if app.repeat.poll(Instant::now()).is_some()
+                && let Some(press) = app.repeat_press.clone()
+            {
+                app.on_key(&press);
+                app.refresh();
             }
             app.arm_repeat();
         });
