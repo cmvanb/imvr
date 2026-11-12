@@ -84,7 +84,8 @@ fn to_bitmap(image: ::image::RgbaImage) -> Result<Bitmap, ImageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{ImageFormat, Rgba, RgbaImage};
+    use image::codecs::png::PngEncoder;
+    use image::{ImageEncoder, ImageFormat, Rgba, RgbaImage};
     use std::path::PathBuf;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
@@ -127,6 +128,26 @@ mod tests {
         let bitmap = &image.frames()[0].bitmap;
         assert_eq!((bitmap.width(), bitmap.height()), (8, 4));
         assert!(bitmap.pixels()[0].abs_diff(128) <= 2);
+    }
+
+    #[test]
+    fn exif_orientation_is_applied() {
+        // Little-endian TIFF with one IFD entry: Orientation (0x0112) = 6,
+        // which means rotate 90 degrees clockwise.
+        let exif = vec![
+            b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut bytes = Vec::new();
+        let mut encoder = PngEncoder::new(&mut bytes);
+        encoder.set_exif_metadata(exif).unwrap();
+        red_then_blue().write_with_encoder(encoder).unwrap();
+
+        let image = decode_bytes(&bytes).unwrap();
+
+        let bitmap = &image.frames()[0].bitmap;
+        assert_eq!((bitmap.width(), bitmap.height()), (1, 2));
+        assert_eq!(bitmap.pixels(), [RED, BLUE].concat());
     }
 
     #[test]
