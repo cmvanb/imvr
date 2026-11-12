@@ -1,5 +1,7 @@
 //! Expansion of title and overlay text with imv environment variables.
 
+use std::process::Stdio;
+
 use thiserror::Error;
 
 use crate::types::ScalingMode;
@@ -38,6 +40,13 @@ impl Template {
     /// Expands the template with `snapshot` and the process environment,
     /// joining the resulting words with single spaces as imv does.
     pub fn expand(&self, snapshot: &Snapshot) -> Result<String, ExpandError> {
+        if self.needs_shell() {
+            let script = format!(
+                "set -f; IFS=''; set -- {}; IFS=' '; printf '%s' \"$*\"",
+                render(&self.words, snapshot)
+            );
+            return run_shell(&script, snapshot);
+        }
         let words: Vec<String> = self
             .words
             .iter()
@@ -116,6 +125,65 @@ impl Word {
             quoted: true,
         });
     }
+}
+
+/// Renders parsed words as shell words that expand to the same fields.
+fn render(words: &[Word], snapshot: &Snapshot) -> String {
+    let mut script = String::new();
+    for word in words {
+        if !script.is_empty() {
+            script.push(' ');
+        }
+        for piece in &word.pieces {
+            match piece {
+                Piece::Literal { text, quoted: true } => {
+                    script.push('\'');
+                    script.push_str(&text.replace('\'', r"'\''"));
+                    script.push('\'');
+                }
+                Piece::Literal {
+                    text,
+                    quoted: false,
+                } => {
+                    for c in text.chars() {
+                        if !c.is_alphanumeric() {
+                            script.push('\\');
+                        }
+                        script.push(c);
+                    }
+                }
+                Piece::Var { name, quoted } => {
+                    let var = format!("${{{name}}}");
+                    script.push_str(&if *quoted { format!("\"{var}\"") } else { var });
+                }
+                Piece::Pid => script.push_str(&snapshot.pid.to_string()),
+                Piece::Shell { raw, quoted: true } => {
+                    script.push('"');
+                    script.push_str(raw);
+                    script.push('"');
+                }
+                Piece::Shell { raw, quoted: false } => script.push_str(raw),
+            }
+        }
+    }
+    script
+}
+
+/// Runs `script` with `sh -c` as wordexp runs command substitutions:
+/// imv's variables in the environment, stdin and stderr closed off.
+fn run_shell(script: &str, snapshot: &Snapshot) -> Result<String, ExpandError> {
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .envs(snapshot.vars())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| ExpandError::Shell(e.to_string()))?;
+    if !output.status.success() {
+        return Err(ExpandError::Shell(output.status.to_string()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn is_name_start(c: char) -> bool {
@@ -593,6 +661,44 @@ mod tests {
                 Err(ExpandError::BadChar('{'))
             ]
         );
+    }
+
+    #[test]
+    fn command_substitution_runs_in_a_shell() {
+        let template = Template::parse("$(echo hi; echo) `echo there`").unwrap();
+        assert!(template.needs_shell());
+        assert_eq!(template.expand(&snapshot()).unwrap(), "hi there");
+    }
+
+    #[test]
+    fn shell_sees_imv_variables() {
+        assert_eq!(
+            expand(r#""$(echo "$imv_current_file")" [$(echo $imv_width)]"#),
+            "/pics/cat.png [640]"
+        );
+    }
+
+    #[test]
+    fn shell_path_keeps_quoting_glob_joining_and_word_removal() {
+        assert_eq!(
+            expand(r#""it's"  $(true)  "a  $(echo b)" [z]  $$  ${imv_nope:-z}"#),
+            "it's a  b [z]  4242  z"
+        );
+    }
+
+    #[test]
+    fn arithmetic_and_tilde_expand_in_the_shell() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(expand("$((2*3)) ~"), format!("6 {home}"));
+    }
+
+    #[test]
+    fn shell_syntax_error_is_an_error() {
+        let template = Template::parse("$(if)").unwrap();
+        assert!(matches!(
+            template.expand(&snapshot()),
+            Err(ExpandError::Shell(_))
+        ));
     }
 
     #[test]
