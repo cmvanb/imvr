@@ -105,7 +105,11 @@ fn accept_clients(listener: &UnixListener, sender: &Sender<String>, stopped: &At
 fn read_commands(stream: UnixStream, sender: &Sender<String>) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return };
-        if sender.send(line.trim_end().to_owned()).is_err() {
+        let command = line.trim_end();
+        if command.is_empty() {
+            continue;
+        }
+        if sender.send(command.to_owned()).is_err() {
             return;
         }
     }
@@ -164,6 +168,28 @@ mod tests {
         let (_dir, path, _server, channel) = bind_in_tempdir();
         send(&path, "goto 3").unwrap();
         assert_eq!(recv(&channel), "goto 3");
+    }
+
+    #[test]
+    fn server_yields_each_line_of_one_connection_in_order() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        let mut stream = UnixStream::connect(&path).unwrap();
+        stream.write_all(b"next\nprev 2\r\nzoom 10  \n").unwrap();
+        stream.write_all(b"quit").unwrap();
+        drop(stream);
+        assert_eq!(recv(&channel), "next");
+        assert_eq!(recv(&channel), "prev 2");
+        assert_eq!(recv(&channel), "zoom 10");
+        assert_eq!(recv(&channel), "quit");
+    }
+
+    #[test]
+    fn server_skips_blank_lines() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        let mut stream = UnixStream::connect(&path).unwrap();
+        stream.write_all(b"\n  \nnext\n").unwrap();
+        drop(stream);
+        assert_eq!(recv(&channel), "next");
     }
 
     #[test]
