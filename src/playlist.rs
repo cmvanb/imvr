@@ -1,8 +1,14 @@
 //! The ordered list of open image paths and the current selection.
 
+use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::io::{self, BufRead, BufReader, Read};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+use calloop::channel::Channel;
+use thiserror::Error;
 
 /// One image source in the playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +58,62 @@ pub enum StartOutcome {
     Pending,
     /// Nothing matches; imv logs "Invalid starting image".
     Invalid,
+}
+
+/// What standard input carries, decided by the path arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StdinRole {
+    /// Paths come from the arguments only.
+    Unused,
+    /// No path arguments: read newline-separated paths from stdin with
+    /// [`spawn_path_reader`] and add each one as it arrives.
+    PathList,
+    /// One argument is `-`: read all of stdin as the image data for
+    /// [`Entry::Stdin`].
+    ImageData,
+}
+
+/// Path arguments that cannot be satisfied.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum InputError {
+    /// More than one argument is `-`.
+    #[error("Can't read image data from stdin twice")]
+    StdinDataTwice,
+}
+
+/// Decides what stdin carries from the positional path arguments.
+pub fn stdin_role<S: AsRef<OsStr>>(args: &[S]) -> Result<StdinRole, InputError> {
+    match args.iter().filter(|a| a.as_ref() == "-").count() {
+        _ if args.is_empty() => Ok(StdinRole::PathList),
+        0 => Ok(StdinRole::Unused),
+        1 => Ok(StdinRole::ImageData),
+        _ => Err(InputError::StdinDataTwice),
+    }
+}
+
+/// Reads newline-separated paths, skipping empty lines. Only the newline
+/// is stripped; other whitespace is part of the path.
+pub fn read_paths<R: BufRead>(reader: R) -> impl Iterator<Item = io::Result<PathBuf>> {
+    reader.split(b'\n').filter_map(|line| match line {
+        Ok(line) if line.is_empty() => None,
+        Ok(line) => Some(Ok(PathBuf::from(OsString::from_vec(line)))),
+        Err(e) => Some(Err(e)),
+    })
+}
+
+/// Reads paths from `reader` on a background thread and sends each one
+/// over the returned channel, which closes at end of input or on a read
+/// error. Insert the channel into the calloop event loop.
+pub fn spawn_path_reader<R: Read + Send + 'static>(reader: R) -> Channel<PathBuf> {
+    let (sender, channel) = calloop::channel::channel();
+    std::thread::spawn(move || {
+        for path in read_paths(BufReader::new(reader)).map_while(Result::ok) {
+            if sender.send(path).is_err() {
+                break;
+            }
+        }
+    });
+    channel
 }
 
 /// Parses an optionally signed decimal prefix the way C `strtol` does,
@@ -814,5 +876,49 @@ mod tests {
         assert!(!playlist.poll_modified());
         playlist.step(1);
         assert!(!playlist.poll_modified());
+    }
+
+    #[test]
+    fn stdin_supplies_paths_when_no_path_arguments_are_given() {
+        assert_eq!(stdin_role::<&str>(&[]), Ok(StdinRole::PathList));
+    }
+
+    #[test]
+    fn stdin_is_unused_when_paths_are_given() {
+        assert_eq!(stdin_role(&["a.png", "dir"]), Ok(StdinRole::Unused));
+    }
+
+    #[test]
+    fn dash_argument_reads_image_data_from_stdin() {
+        assert_eq!(stdin_role(&["a.png", "-"]), Ok(StdinRole::ImageData));
+    }
+
+    #[test]
+    fn dash_argument_given_twice_is_rejected() {
+        assert_eq!(
+            stdin_role(&["-", "a.png", "-"]),
+            Err(InputError::StdinDataTwice)
+        );
+    }
+
+    #[test]
+    fn path_list_yields_one_path_per_non_empty_line() {
+        let input = &b"a.png\n\nsome dir/b c.png\r\nlast.png"[..];
+
+        let paths: Vec<PathBuf> = read_paths(input).map(Result::unwrap).collect();
+
+        assert_eq!(
+            paths,
+            ["a.png", "some dir/b c.png\r", "last.png"].map(PathBuf::from)
+        );
+    }
+
+    #[test]
+    fn path_reader_delivers_paths_over_a_channel_then_closes() {
+        let channel = spawn_path_reader(std::io::Cursor::new(b"a.png\nb.png\n".to_vec()));
+
+        assert_eq!(channel.recv().unwrap(), PathBuf::from("a.png"));
+        assert_eq!(channel.recv().unwrap(), PathBuf::from("b.png"));
+        assert!(channel.recv().is_err());
     }
 }
