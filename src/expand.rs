@@ -1,6 +1,377 @@
 //! Expansion of title and overlay text with imv environment variables.
 
+use thiserror::Error;
+
 use crate::types::ScalingMode;
+
+/// imv's default window title template.
+pub const DEFAULT_TITLE_TEXT: &str = "imv - [${imv_current_index}/${imv_file_count}] \
+     [${imv_width}x${imv_height}] [${imv_scale}%] $imv_current_file [$imv_scaling_mode]";
+
+/// imv's default overlay template.
+pub const DEFAULT_OVERLAY_TEXT: &str = "[${imv_current_index}/${imv_file_count}] \
+     [${imv_width}x${imv_height}] [${imv_scale}%] $imv_current_file [$imv_scaling_mode]";
+
+/// The text imv shows in place of a template that fails to expand.
+pub const EXPAND_ERROR_TEXT: &str = "error expanding text";
+
+/// A title or overlay template, parsed once and expanded on every redraw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    words: Vec<Word>,
+}
+
+impl Template {
+    /// Parses `text` with the shell word rules imv's wordexp applies.
+    pub fn parse(text: &str) -> Result<Self, ExpandError> {
+        Ok(Self {
+            words: scan(text, Mode::Text)?,
+        })
+    }
+
+    /// Whether expanding needs `sh`, for command substitution and other
+    /// shell syntax. Plain variable references expand in-process.
+    pub fn needs_shell(&self) -> bool {
+        self.words.iter().any(Word::needs_shell)
+    }
+
+    /// Expands the template with `snapshot` and the process environment,
+    /// joining the resulting words with single spaces as imv does.
+    pub fn expand(&self, snapshot: &Snapshot) -> Result<String, ExpandError> {
+        let words: Vec<String> = self
+            .words
+            .iter()
+            .filter_map(|word| word.resolve(snapshot))
+            .collect();
+        Ok(words.join(" "))
+    }
+}
+
+/// How blanks split words: imv expands text with an empty `IFS`, which
+/// makes glibc's wordexp keep everything after an unquoted glob character
+/// in one word, blanks included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Piece {
+    Literal { text: String, quoted: bool },
+    Var { name: String, quoted: bool },
+    Pid,
+    Shell { raw: String, quoted: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Word {
+    pieces: Vec<Piece>,
+    /// Holds an unquoted `*`, `?`, or `[`.
+    globs: bool,
+}
+
+impl Word {
+    fn needs_shell(&self) -> bool {
+        self.pieces.iter().any(|p| matches!(p, Piece::Shell { .. }))
+    }
+
+    fn is_quoted(&self) -> bool {
+        self.pieces.iter().any(|p| match p {
+            Piece::Literal { quoted, .. } | Piece::Var { quoted, .. } => *quoted,
+            Piece::Pid | Piece::Shell { .. } => false,
+        })
+    }
+
+    /// The word's text, or `None` when it expands to nothing and has no
+    /// quotes, which removes it as the shell does.
+    fn resolve(&self, snapshot: &Snapshot) -> Option<String> {
+        let mut text = String::new();
+        for piece in &self.pieces {
+            match piece {
+                Piece::Literal { text: literal, .. } => text.push_str(literal),
+                Piece::Var { name, .. } => text.push_str(&snapshot.lookup(name)),
+                Piece::Pid => text.push_str(&snapshot.pid.to_string()),
+                Piece::Shell { raw, .. } => text.push_str(raw),
+            }
+        }
+        (!text.is_empty() || self.is_quoted()).then_some(text)
+    }
+
+    fn push_literal(&mut self, c: char, quoted: bool) {
+        if let Some(Piece::Literal { text, quoted: q }) = self.pieces.last_mut() {
+            if *q == quoted {
+                text.push(c);
+                return;
+            }
+        }
+        self.pieces.push(Piece::Literal {
+            text: c.to_string(),
+            quoted,
+        });
+    }
+
+    fn mark_quoted(&mut self) {
+        self.pieces.push(Piece::Literal {
+            text: String::new(),
+            quoted: true,
+        });
+    }
+}
+
+fn is_name_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_'
+}
+
+fn is_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+struct Scanner {
+    chars: Vec<char>,
+    pos: usize,
+}
+
+impl Scanner {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.pos).copied()
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += 1;
+        Some(c)
+    }
+
+    fn raw(&self, start: usize) -> String {
+        self.chars[start..self.pos].iter().collect()
+    }
+
+    /// Consumes a single-quoted string after its opening quote.
+    fn skip_single_quoted(&mut self) -> Result<(), ExpandError> {
+        loop {
+            match self.next() {
+                Some('\'') => return Ok(()),
+                Some(_) => {}
+                None => return Err(ExpandError::Syntax),
+            }
+        }
+    }
+
+    /// Consumes a double-quoted string after its opening quote.
+    fn skip_double_quoted(&mut self) -> Result<(), ExpandError> {
+        loop {
+            match self.next() {
+                Some('"') => return Ok(()),
+                Some('\\') => {
+                    self.next();
+                }
+                Some(_) => {}
+                None => return Err(ExpandError::Syntax),
+            }
+        }
+    }
+
+    /// Consumes a balanced `( ... )` starting at its opening parenthesis.
+    fn skip_parens(&mut self) -> Result<(), ExpandError> {
+        let mut depth = 0usize;
+        loop {
+            match self.next() {
+                Some('(') => depth += 1,
+                Some(')') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(());
+                    }
+                }
+                Some('\\') => {
+                    self.next();
+                }
+                Some('\'') => self.skip_single_quoted()?,
+                Some('"') => self.skip_double_quoted()?,
+                Some(_) => {}
+                None => return Err(ExpandError::Syntax),
+            }
+        }
+    }
+
+    /// Consumes a backquoted command after its opening backquote.
+    fn skip_backquoted(&mut self) -> Result<(), ExpandError> {
+        loop {
+            match self.next() {
+                Some('`') => return Ok(()),
+                Some('\\') => {
+                    self.next();
+                }
+                Some(_) => {}
+                None => return Err(ExpandError::Syntax),
+            }
+        }
+    }
+
+    /// Parses what follows a `$`, which is already consumed.
+    fn dollar(&mut self, word: &mut Word, quoted: bool) -> Result<(), ExpandError> {
+        let start = self.pos - 1;
+        match self.peek() {
+            Some('(') => {
+                self.skip_parens()?;
+                word.pieces.push(Piece::Shell {
+                    raw: self.raw(start),
+                    quoted,
+                });
+            }
+            Some('{') => {
+                self.next();
+                let inner = self.pos;
+                loop {
+                    match self.next() {
+                        Some('}') => break,
+                        Some('\\') => {
+                            self.next();
+                        }
+                        Some('\'') => self.skip_single_quoted()?,
+                        Some('"') => self.skip_double_quoted()?,
+                        Some(_) => {}
+                        None => return Err(ExpandError::Syntax),
+                    }
+                }
+                let name: String = self.chars[inner..self.pos - 1].iter().collect();
+                if name.is_empty() {
+                    return Err(ExpandError::Syntax);
+                }
+                if name.starts_with(is_name_start) && name.chars().all(is_name) {
+                    word.pieces.push(Piece::Var { name, quoted });
+                } else {
+                    word.pieces.push(Piece::Shell {
+                        raw: self.raw(start),
+                        quoted,
+                    });
+                }
+            }
+            Some(c) if is_name_start(c) => {
+                let name_start = self.pos;
+                while self.peek().is_some_and(is_name) {
+                    self.pos += 1;
+                }
+                word.pieces.push(Piece::Var {
+                    name: self.raw(name_start),
+                    quoted,
+                });
+            }
+            Some('$') => {
+                self.next();
+                word.pieces.push(Piece::Pid);
+            }
+            _ => word.push_literal('$', quoted),
+        }
+        Ok(())
+    }
+
+    fn backquote(&mut self, word: &mut Word, quoted: bool) -> Result<(), ExpandError> {
+        let start = self.pos - 1;
+        self.skip_backquoted()?;
+        word.pieces.push(Piece::Shell {
+            raw: self.raw(start),
+            quoted,
+        });
+        Ok(())
+    }
+
+    fn double_quoted(&mut self, word: &mut Word) -> Result<(), ExpandError> {
+        word.mark_quoted();
+        loop {
+            match self.next() {
+                Some('"') => return Ok(()),
+                Some('\\') => match self.peek() {
+                    Some(c @ ('$' | '`' | '"' | '\\')) => {
+                        self.next();
+                        word.push_literal(c, true);
+                    }
+                    Some('\n') => {
+                        self.next();
+                    }
+                    _ => word.push_literal('\\', true),
+                },
+                Some('$') => self.dollar(word, true)?,
+                Some('`') => self.backquote(word, true)?,
+                Some(c) => word.push_literal(c, true),
+                None => return Err(ExpandError::Syntax),
+            }
+        }
+    }
+}
+
+fn scan(text: &str, mode: Mode) -> Result<Vec<Word>, ExpandError> {
+    let mut s = Scanner {
+        chars: text.chars().collect(),
+        pos: 0,
+    };
+    let mut words = Vec::new();
+    let mut word: Option<Word> = None;
+    while let Some(c) = s.next() {
+        if matches!(c, ' ' | '\t') {
+            match &mut word {
+                Some(w) if mode == Mode::Text && w.globs => w.push_literal(c, false),
+                _ => words.extend(word.take()),
+            }
+            continue;
+        }
+        let at_start = word.is_none();
+        let w = word.get_or_insert_with(Word::default);
+        match c {
+            '\n' | '|' | '&' | ';' | '<' | '>' | '(' | ')' | '{' | '}' => {
+                return Err(ExpandError::BadChar(c));
+            }
+            '\\' => w.push_literal(s.next().ok_or(ExpandError::Syntax)?, true),
+            '\'' => {
+                w.mark_quoted();
+                loop {
+                    match s.next() {
+                        Some('\'') => break,
+                        Some(c) => w.push_literal(c, true),
+                        None => return Err(ExpandError::Syntax),
+                    }
+                }
+            }
+            '"' => s.double_quoted(w)?,
+            '$' => s.dollar(w, false)?,
+            '`' => s.backquote(w, false)?,
+            '~' if at_start => {
+                let start = s.pos - 1;
+                while s
+                    .peek()
+                    .is_some_and(|c| is_name(c) || matches!(c, '.' | '-' | '+'))
+                {
+                    s.pos += 1;
+                }
+                w.pieces.push(Piece::Shell {
+                    raw: s.raw(start),
+                    quoted: false,
+                });
+            }
+            '*' | '?' | '[' => {
+                w.globs = true;
+                w.push_literal(c, false);
+            }
+            c => w.push_literal(c, false),
+        }
+    }
+    words.extend(word);
+    Ok(words)
+}
+
+/// A template that cannot be expanded. imv shows [`EXPAND_ERROR_TEXT`].
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ExpandError {
+    /// An unquoted character the shell would treat as an operator.
+    #[error("illegal unquoted character '{0}'")]
+    BadChar(char),
+    /// An unterminated quote, substitution, or trailing backslash.
+    #[error("shell syntax error")]
+    Syntax,
+    /// `sh` failed to run or exited with an error.
+    #[error("shell expansion failed: {0}")]
+    Shell(String),
+}
 
 /// The viewer state imv exports as `$imv_*` variables.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +401,17 @@ pub struct Snapshot<'a> {
 }
 
 impl Snapshot<'_> {
+    /// The value of variable `name`: an `imv_*` variable from this snapshot,
+    /// else the process environment, else empty.
+    fn lookup(&self, name: &str) -> String {
+        if name.starts_with("imv_") {
+            if let Some((_, value)) = self.vars().into_iter().find(|(var, _)| *var == name) {
+                return value;
+            }
+        }
+        std::env::var(name).unwrap_or_default()
+    }
+
     /// Every `imv_*` variable with its value formatted as imv formats it,
     /// ready for [`std::process::Command::envs`].
     pub fn vars(&self) -> [(&'static str, String); 11] {
@@ -111,5 +493,110 @@ mod tests {
         };
         let vars = empty.vars();
         assert_eq!([&vars[3].1, &vars[4].1, &vars[5].1], ["1", "0", "0"]);
+    }
+
+    fn expand(template: &str) -> String {
+        Template::parse(template)
+            .unwrap()
+            .expand(&snapshot())
+            .unwrap()
+    }
+
+    #[test]
+    fn default_title_expands_without_a_shell() {
+        let template = Template::parse(DEFAULT_TITLE_TEXT).unwrap();
+        assert!(!template.needs_shell());
+        assert_eq!(
+            template.expand(&snapshot()).unwrap(),
+            "imv - [3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
+        );
+    }
+
+    #[test]
+    fn default_overlay_expands_imv_variables() {
+        assert_eq!(
+            expand(DEFAULT_OVERLAY_TEXT),
+            "[3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
+        );
+    }
+
+    #[test]
+    fn unquoted_blanks_collapse_to_one_space() {
+        assert_eq!(expand("  a \t  b  "), "a b");
+    }
+
+    #[test]
+    fn quoted_blanks_are_kept() {
+        assert_eq!(expand(r#"'a  b' "c  d" e\ \ f"#), "a  b c  d e  f");
+    }
+
+    #[test]
+    fn blanks_after_unquoted_glob_character_are_kept() {
+        assert_eq!(expand("a [b]   c   d"), "a [b]   c   d");
+    }
+
+    #[test]
+    fn empty_unquoted_expansion_removes_its_word() {
+        assert_eq!(expand("a $imv_unset_var b"), "a b");
+    }
+
+    #[test]
+    fn empty_quotes_keep_an_empty_word() {
+        assert_eq!(expand(r#"a "" b"#), "a  b");
+    }
+
+    #[test]
+    fn variable_name_ends_at_first_non_name_character() {
+        assert_eq!(expand("${imv_width}px $imv_height%"), "640px 480%");
+    }
+
+    #[test]
+    fn single_quotes_and_backslash_suppress_expansion() {
+        assert_eq!(
+            expand(r#"'$imv_width' \$imv_width "\$imv_width""#),
+            "$imv_width $imv_width $imv_width"
+        );
+    }
+
+    #[test]
+    fn backslash_in_double_quotes_is_kept_before_ordinary_characters() {
+        assert_eq!(expand(r#""a\nb""#), r"a\nb");
+    }
+
+    #[test]
+    fn dollar_without_a_name_is_literal() {
+        assert_eq!(expand("cost $ $% $1"), "cost $ $% $1");
+    }
+
+    #[test]
+    fn double_dollar_is_the_viewer_pid() {
+        assert_eq!(expand("$$"), "4242");
+    }
+
+    #[test]
+    fn process_environment_variables_expand() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(expand("$HOME"), home);
+    }
+
+    #[test]
+    fn unquoted_operator_is_an_error() {
+        let errors: Vec<_> = ["a;b", "a | b", "{a}"]
+            .iter()
+            .map(|t| Template::parse(t))
+            .collect();
+        assert_eq!(
+            errors,
+            [
+                Err(ExpandError::BadChar(';')),
+                Err(ExpandError::BadChar('|')),
+                Err(ExpandError::BadChar('{'))
+            ]
+        );
+    }
+
+    #[test]
+    fn unterminated_quote_is_an_error() {
+        assert_eq!(Template::parse(r#""a"#), Err(ExpandError::Syntax));
     }
 }
