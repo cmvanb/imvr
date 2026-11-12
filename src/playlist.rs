@@ -32,6 +32,48 @@ pub enum Recursion {
     Recursive,
 }
 
+/// Whether more paths may still be added, which decides if a `-n` start
+/// that matches nothing yet is worth retrying.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    /// All paths are in the playlist.
+    Complete,
+    /// Paths are still arriving, as when they are read from stdin.
+    Streaming,
+}
+
+/// The result of [`Playlist::select_start`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartOutcome {
+    /// The starting entry is selected.
+    Selected,
+    /// Nothing matches yet; retry after more paths arrive.
+    Pending,
+    /// Nothing matches; imv logs "Invalid starting image".
+    Invalid,
+}
+
+/// Parses an optionally signed decimal prefix the way C `strtol` does,
+/// ignoring trailing text.
+fn leading_integer(s: &str) -> Option<i64> {
+    let s = s.trim_start();
+    let (sign, rest) = match s.as_bytes().first() {
+        Some(b'-') => (-1, &s[1..]),
+        Some(b'+') => (1, &s[1..]),
+        _ => (1, s),
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    Some(
+        rest[..digits]
+            .parse::<i64>()
+            .unwrap_or(i64::MAX)
+            .saturating_mul(sign),
+    )
+}
+
 /// The ordered list of entries and which one is shown.
 #[derive(Debug, Default)]
 pub struct Playlist {
@@ -210,6 +252,48 @@ impl Playlist {
         self.entries.clear();
         self.current = 0;
         self.changed = true;
+    }
+
+    /// The index of the entry `spec` names: first an entry `spec` resolves
+    /// to, then an entry whose file name is `spec`.
+    pub fn find(&self, spec: &str) -> Option<usize> {
+        let files = || {
+            self.entries
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| match e {
+                    Entry::File(path) => Some((i, path)),
+                    Entry::Stdin => None,
+                })
+        };
+        if let Ok(resolved) = Path::new(spec).canonicalize()
+            && let Some((i, _)) = files().find(|(_, path)| **path == resolved)
+        {
+            return Some(i);
+        }
+        files()
+            .find(|(_, path)| path.file_name().is_some_and(|name| name == spec))
+            .map(|(i, _)| i)
+    }
+
+    /// Selects the starting entry given by `-n`: a path as [`Self::find`]
+    /// matches it, or a one-based index.
+    pub fn select_start(&mut self, spec: &str, arrival: Arrival) -> StartOutcome {
+        if let Some(index) = self.find(spec) {
+            self.select(index as i64);
+            return StartOutcome::Selected;
+        }
+        match (leading_integer(spec), arrival) {
+            (Some(n), _) if n < 1 => StartOutcome::Invalid,
+            (Some(_), Arrival::Complete) if self.entries.is_empty() => StartOutcome::Invalid,
+            (Some(n), Arrival::Streaming) if n > self.entries.len() as i64 => StartOutcome::Pending,
+            (Some(n), _) => {
+                self.select(n - 1);
+                StartOutcome::Selected
+            }
+            (None, Arrival::Streaming) => StartOutcome::Pending,
+            (None, Arrival::Complete) => StartOutcome::Invalid,
+        }
     }
 
     /// Reports whether navigation ever wrapped past either end, which ends
@@ -585,5 +669,89 @@ mod tests {
         assert!(playlist.entries().is_empty());
         assert_eq!(playlist.index(), 0);
         assert!(playlist.take_changed());
+    }
+
+    #[test]
+    fn find_matches_a_path_that_resolves_to_an_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "a.png");
+        touch(dir.path(), "b.png");
+        let mut playlist = Playlist::new();
+        playlist.add(dir.path(), Recursion::Flat);
+
+        let spec = dir.path().join(".").join("b.png");
+
+        assert_eq!(playlist.find(spec.to_str().unwrap()), Some(1));
+    }
+
+    #[test]
+    fn find_falls_back_to_the_file_name() {
+        let mut playlist = playlist_of(3);
+        playlist.add("some/dir/pic.jpg", Recursion::Flat);
+
+        assert_eq!(playlist.find("pic.jpg"), Some(3));
+        assert_eq!(playlist.find("other.jpg"), None);
+    }
+
+    #[test]
+    fn start_at_a_path_selects_it() {
+        let mut playlist = playlist_of(3);
+
+        let outcome = playlist.select_start("missing-2", Arrival::Complete);
+
+        assert_eq!(outcome, StartOutcome::Selected);
+        assert_eq!(playlist.index(), 2);
+    }
+
+    #[test]
+    fn start_at_a_number_selects_by_one_based_index() {
+        let mut playlist = playlist_of(3);
+
+        let outcome = playlist.select_start("2", Arrival::Complete);
+
+        assert_eq!(outcome, StartOutcome::Selected);
+        assert_eq!(playlist.index(), 1);
+    }
+
+    #[test]
+    fn start_at_a_number_past_the_end_selects_the_last_entry() {
+        let mut playlist = playlist_of(3);
+
+        let outcome = playlist.select_start("9", Arrival::Complete);
+
+        assert_eq!(outcome, StartOutcome::Selected);
+        assert_eq!(playlist.index(), 2);
+    }
+
+    #[test]
+    fn start_waits_while_paths_are_still_streaming_in() {
+        let mut playlist = playlist_of(3);
+
+        assert_eq!(
+            playlist.select_start("9", Arrival::Streaming),
+            StartOutcome::Pending
+        );
+        assert_eq!(
+            playlist.select_start("later.png", Arrival::Streaming),
+            StartOutcome::Pending
+        );
+        assert_eq!(playlist.index(), 0);
+    }
+
+    #[test]
+    fn start_rejects_an_unknown_path_or_non_positive_number() {
+        let mut playlist = playlist_of(3);
+
+        for spec in ["later.png", "0", "-2"] {
+            assert_eq!(
+                playlist.select_start(spec, Arrival::Complete),
+                StartOutcome::Invalid,
+                "{spec}"
+            );
+        }
+        assert_eq!(
+            playlist.select_start("0", Arrival::Streaming),
+            StartOutcome::Invalid
+        );
     }
 }
