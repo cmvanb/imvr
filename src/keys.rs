@@ -175,6 +175,26 @@ struct Node {
     children: Vec<Node>,
 }
 
+impl Node {
+    /// Clears the commands at `keys` below this node and drops every node on
+    /// that path left with no commands and no children, so a removed bind
+    /// neither matches as a prefix nor blocks a shorter bind.
+    fn unbind(&mut self, keys: &[String]) {
+        let Some((first, rest)) = keys.split_first() else {
+            self.commands = None;
+            return;
+        };
+        let Some(i) = self.children.iter().position(|c| &c.key == first) else {
+            return;
+        };
+        let child = &mut self.children[i];
+        child.unbind(rest);
+        if child.commands.is_none() && child.children.is_empty() {
+            self.children.remove(i);
+        }
+    }
+}
+
 /// The bind table plus the keys typed so far toward a multi-key bind.
 #[derive(Debug, Default)]
 pub struct Binds {
@@ -215,14 +235,7 @@ impl Binds {
     /// Removes the commands bound to exactly `keys`. Longer binds that
     /// start with `keys` stay bound.
     pub fn unbind(&mut self, keys: &KeySequence) {
-        let mut node = &mut self.root;
-        for key in keys.keys() {
-            match node.children.iter_mut().find(|c| &c.key == key) {
-                Some(child) => node = child,
-                None => return,
-            }
-        }
-        node.commands = None;
+        self.root.unbind(keys.keys());
     }
 
     /// Removes every bind.
@@ -443,6 +456,18 @@ mod tests {
     }
 
     #[test]
+    fn unbound_key_no_longer_starts_a_sequence() {
+        let mut b = binds(&[("x", "close"), ("x", "")]);
+        assert_eq!(b.handle_key("x"), KeyMatch::NoMatch);
+    }
+
+    #[test]
+    fn unbinding_a_sequence_frees_its_prefix_for_a_new_bind() {
+        let mut b = binds(&[("gg", "goto 0"), ("gg", "")]);
+        assert_eq!(b.bind(&keys("g"), "next"), Ok(()));
+    }
+
+    #[test]
     fn defaults_all_parse_and_bind_without_conflict() {
         let mut b = Binds::new();
         for (k, c) in DEFAULT_BINDS {
@@ -480,12 +505,6 @@ mod tests {
         ]
         .map(|c| Some(vec![c.to_owned()]));
         assert_eq!(got, want);
-    }
-
-    #[test]
-    fn binding_empty_commands_unbinds_the_keys() {
-        let mut b = binds(&[("x", "close"), ("x", "")]);
-        assert_eq!(b.handle_key("x"), KeyMatch::Partial);
     }
 
     fn seq(s: &str) -> Vec<String> {
