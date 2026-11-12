@@ -1,47 +1,40 @@
 # imvr
 
-imvr is an image viewer for Wayland, written in Rust as a port of
-[imv](https://sr.ht/~exec64/imv) 5.0.1. It reads imv's config file and
-accepts imv's command-line options, commands, key binds, and IPC
-commands. If you use imv on Wayland, your config, binds, and scripts carry
-over. Some formats and behaviors differ: read
-[Differences from imv](docs/explanation/differences-from-imv.md) before
-you switch. If you are new to imv, imvr is a keyboard-driven viewer for
-tiling compositors.
-
-## Why it exists
-
-imv is unmaintained upstream, and its Wayland key repeat can run away.
-After a quick key tap while the viewer lagged, for example in fullscreen
-on niri, imv kept repeating the key and flipped through every image at 25
-per second until it was killed. imvr fixes the bug by design and has a
-test that fails on imv and passes on imvr.
-[The key repeat bug and its fix](docs/explanation/key-repeat.md) explains
-the cause and the fix.
+imvr is a keyboard-driven image viewer for Wayland, written in Rust.
+It opens files, directories, or image data from stdin, and moves through
+them with configurable key binds.
+A `:` console, an IPC socket, and `exec` commands let you drive it by hand
+or from scripts.
+SVG images stay sharp at any zoom, and GIF, APNG, WebP, and JPEG XL
+animations play.
 
 ## Build and install
 
-You need Rust 1.88 or newer.
+Building needs Rust 1.88 or newer, `pkg-config`, and the development files
+of libheif 1.23 or newer.
 
 ```sh
 cargo build --release
 cargo install --path .
 ```
 
-`cargo build --release` puts the binaries in `target/release/`.
-`cargo install --path .` copies them to `~/.cargo/bin/`. The binaries
-are:
+`cargo build --release` writes the binaries to `target/release/`.
+`cargo install --path .` copies them to `~/.cargo/bin/`.
+The binaries are:
 
 - `imvr`, the viewer.
 - `imvr-msg`, which sends a command to a running viewer.
 
-To run, imvr needs:
+imvr needs these at run time:
 
-- a Wayland compositor. imvr has no X11 support.
+- A Wayland compositor.
 - `libxkbcommon`.
-- `sh`, for `exec` and for templates that use shell syntax.
+- `libheif`, to decode HEIF, HEIC, and AVIF. AVIF needs a libheif build
+  with an AV1 decoder.
+- `sh`, for `exec` and for templates and `open` arguments that use shell
+  syntax.
 - fontconfig's `fc-match`, to find the overlay font. Without it, imvr
-  scans the installed fonts instead.
+  scans the installed fonts.
 
 ## Quick start
 
@@ -55,45 +48,57 @@ imvr ~/Pictures
 | `i`, `o` | Zoom in and out |
 | `h`, `j`, `k`, `l` | Pan |
 | `r` | Reset the view |
-| `f` | Fullscreen |
-| `d` | Overlay |
-| `:` | Command console |
+| `f` | Toggle fullscreen |
+| `d` | Toggle the overlay |
+| `:` | Open the command console |
 | `q` | Quit |
 
-For a guided first session, read the [tutorial](docs/tutorial.md).
+## Supported formats
 
-## Documentation
+imvr reads PNG and APNG, JPEG, GIF, WebP, BMP, ICO, TIFF, TGA, PNM, QOI,
+HDR, SVG, JPEG XL, HEIF, HEIC, and AVIF.
+imvr detects the format from the file content.
+TGA has no signature, so imvr recognizes a TGA file by its `.tga`
+extension.
 
-Tutorial:
+## Reference
 
-- [Your first session with imvr](docs/tutorial.md)
+- [Command line](docs/command-line.md)
+- [Commands](docs/commands.md)
+- [Config file](docs/config.md)
+- [Keys and default binds](docs/keys.md)
+- [Environment variables](docs/environment.md)
+- [IPC protocol and imvr-msg](docs/ipc.md)
 
-How-to guides:
+## Development
 
-- [How to migrate from imv](docs/how-to/migrate-from-imv.md)
-- [How to customize key binds and aliases](docs/how-to/customize-binds.md)
-- [How to script imvr with imvr-msg and exec](docs/how-to/script-with-imvr-msg.md)
-- [How to run a slideshow](docs/how-to/run-a-slideshow.md)
-- [How to run the tests](docs/how-to/run-the-tests.md)
+Run the unit tests, the lints, and the format check:
 
-Reference:
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
 
-- [Command line](docs/reference/command-line.md)
-- [Commands](docs/reference/commands.md)
-- [Config file](docs/reference/config.md)
-- [Keys and default binds](docs/reference/keys.md)
-- [Environment variables](docs/reference/environment.md)
-- [IPC protocol and imvr-msg](docs/reference/ipc.md)
+The pre-commit hook in `.githooks/` runs the same checks.
+To enable it, run:
 
-Explanation:
+```sh
+git config core.hooksPath .githooks
+```
 
-- [The key repeat bug and its fix](docs/explanation/key-repeat.md)
-- [Architecture](docs/explanation/architecture.md)
-- [Differences from imv](docs/explanation/differences-from-imv.md)
+The end-to-end scripts start a headless sway and drive the viewer in it.
+They need `sway`, `swaymsg`, `wtype`, `grim`, `jq`, and ImageMagick's
+`magick` with HEIC and AVIF support.
 
-## License
+```sh
+cargo build --release
+tests/e2e/key-repeat.sh target/release/imvr
+tests/e2e/features.sh target/release/imvr
+```
 
-imvr is published under the MIT license. See [LICENSE](LICENSE).
-
-imvr is a port of imv, written by Harry Jeffery and the imv contributors,
-and keeps imv's copyright notice.
+`tests/e2e/key-repeat.sh` checks key repeat.
+`tests/e2e/features.sh` checks the viewer features through IPC,
+screenshots, and the window tree, and exits with the number of failed
+checks.
+Both scripts write their files to `target/e2e/`.
