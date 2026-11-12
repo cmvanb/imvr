@@ -37,7 +37,16 @@ pub enum Recursion {
 pub struct Playlist {
     entries: Vec<Entry>,
     current: usize,
+    direction: Direction,
     changed: bool,
+    wrapped: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Direction {
+    #[default]
+    Forward,
+    Backward,
 }
 
 impl Playlist {
@@ -112,6 +121,48 @@ impl Playlist {
     /// The selected entry, or `None` when the playlist is empty.
     pub fn current(&self) -> Option<&Entry> {
         self.entries.get(self.current)
+    }
+
+    /// The zero-based index of the selected entry; 0 when empty.
+    pub fn index(&self) -> usize {
+        self.current
+    }
+
+    /// Moves the selection `delta` entries forward, or backward when
+    /// negative, wrapping around either end, as `next` and `prev` do.
+    pub fn step(&mut self, delta: i64) {
+        let len = self.entries.len() as i64;
+        if len == 0 || delta == 0 {
+            return;
+        }
+        let delta = if delta.unsigned_abs() > 1 {
+            delta % len
+        } else {
+            delta
+        };
+
+        let previous = self.current;
+        let mut target = self.current as i64 + delta;
+        if target >= len {
+            target -= len;
+            self.wrapped = true;
+        } else if target < 0 {
+            target += len;
+            self.wrapped = true;
+        }
+        self.current = target as usize;
+        self.direction = if delta < 0 {
+            Direction::Backward
+        } else {
+            Direction::Forward
+        };
+        self.changed = previous != self.current;
+    }
+
+    /// Reports whether navigation ever wrapped past either end, which ends
+    /// the app when `loop_input` is off.
+    pub fn wrapped(&self) -> bool {
+        self.wrapped
     }
 
     /// Reports whether the selection changed since the last call, so the app
@@ -241,5 +292,89 @@ mod tests {
         playlist.add(dir.path(), Recursion::Recursive);
 
         assert_eq!(names(&playlist, dir.path()), ["a.png"]);
+    }
+
+    fn playlist_of(len: usize) -> Playlist {
+        let mut playlist = Playlist::new();
+        for i in 0..len {
+            playlist.add(format!("missing-{i}"), Recursion::Flat);
+        }
+        playlist.take_changed();
+        playlist
+    }
+
+    #[test]
+    fn step_forward_moves_to_the_next_entry() {
+        let mut playlist = playlist_of(3);
+
+        playlist.step(1);
+
+        assert_eq!(playlist.index(), 1);
+        assert!(playlist.take_changed());
+        assert!(!playlist.wrapped());
+    }
+
+    #[test]
+    fn step_back_from_the_first_entry_wraps_to_the_last() {
+        let mut playlist = playlist_of(3);
+
+        playlist.step(-1);
+
+        assert_eq!(playlist.index(), 2);
+        assert!(playlist.wrapped());
+    }
+
+    #[test]
+    fn step_past_the_end_wraps_and_flags_it() {
+        let mut playlist = playlist_of(3);
+        playlist.step(2);
+
+        playlist.step(1);
+
+        assert_eq!(playlist.index(), 0);
+        assert!(playlist.wrapped());
+    }
+
+    #[test]
+    fn large_steps_reduce_modulo_the_length() {
+        let mut playlist = playlist_of(3);
+
+        playlist.step(5);
+        assert_eq!(playlist.index(), 2);
+        assert!(!playlist.wrapped());
+
+        playlist.step(-4);
+        assert_eq!(playlist.index(), 1);
+    }
+
+    #[test]
+    fn step_by_a_multiple_of_the_length_keeps_the_selection_unchanged() {
+        let mut playlist = playlist_of(3);
+
+        playlist.step(3);
+        playlist.step(0);
+
+        assert_eq!(playlist.index(), 0);
+        assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn step_on_a_single_entry_wraps_without_changing() {
+        let mut playlist = playlist_of(1);
+
+        playlist.step(1);
+
+        assert!(playlist.wrapped());
+        assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn step_on_an_empty_playlist_does_nothing() {
+        let mut playlist = Playlist::new();
+
+        playlist.step(1);
+
+        assert_eq!(playlist.current(), None);
+        assert!(!playlist.wrapped());
     }
 }
