@@ -28,6 +28,15 @@ pub enum ZoomAnchor {
     Point { x: f64, y: f64 },
 }
 
+/// The axis a flip mirrors across.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flip {
+    /// Swap left and right.
+    Horizontal,
+    /// Swap top and bottom.
+    Vertical,
+}
+
 /// Where the image sits in the window and how it is transformed.
 ///
 /// The image's unrotated top-left corner is at `offset`, drawn `scale` times
@@ -165,6 +174,41 @@ impl Viewport {
         let ratio = self.scale / prev_scale;
         self.x = (self.x as f64 + (x as f64 - x as f64 * ratio)) as i32;
         self.y = (self.y as f64 + (y as f64 - y as f64 * ratio)) as i32;
+    }
+
+    /// Clockwise rotation in degrees, applied before mirroring.
+    pub fn rotation(&self) -> f64 {
+        self.rotation
+    }
+
+    /// Whether the image is mirrored left to right after rotation.
+    pub fn mirrored(&self) -> bool {
+        self.mirrored
+    }
+
+    /// Rotates clockwise by `degrees`.
+    pub fn rotate_by(&mut self, degrees: f64) {
+        self.rotation += degrees;
+    }
+
+    /// Sets the clockwise rotation to `degrees`.
+    pub fn rotate_to(&mut self, degrees: f64) {
+        self.rotation = degrees;
+    }
+
+    /// Mirrors the image across `axis`.
+    pub fn flip(&mut self, axis: Flip) {
+        self.mirrored = !self.mirrored;
+        if axis == Flip::Vertical {
+            self.rotation -= 180.0;
+        }
+    }
+
+    /// Clears rotation and mirroring, as imv does on `reset` and when
+    /// switching images.
+    pub fn reset_transform(&mut self) {
+        self.mirrored = false;
+        self.rotation = 0.0;
     }
 
     /// Sets where an image larger than the window is placed when centered, as
@@ -352,5 +396,45 @@ mod tests {
         v.pan(-100, 0, image);
         v.scale_by(image, ZoomAnchor::ImageCenter, 0.5);
         assert_eq!(v.offset(), (175, 175));
+    }
+
+    #[test]
+    fn rotate_by_accumulates_degrees() {
+        let mut v = view(400, 400);
+        v.rotate_by(90.0);
+        v.rotate_by(45.0);
+        assert_eq!(v.rotation(), 135.0);
+    }
+
+    #[test]
+    fn rotate_to_sets_degrees() {
+        let mut v = view(400, 400);
+        v.rotate_by(90.0);
+        v.rotate_to(30.0);
+        assert_eq!(v.rotation(), 30.0);
+    }
+
+    #[test]
+    fn flip_horizontal_toggles_mirroring() {
+        let mut v = view(400, 400);
+        v.flip(Flip::Horizontal);
+        assert_eq!((v.mirrored(), v.rotation()), (true, 0.0));
+    }
+
+    #[test]
+    fn flip_vertical_is_mirroring_plus_half_turn() {
+        let mut v = view(400, 400);
+        v.rotate_to(10.0);
+        v.flip(Flip::Vertical);
+        assert_eq!((v.mirrored(), v.rotation()), (true, -170.0));
+    }
+
+    #[test]
+    fn reset_transform_clears_rotation_and_mirroring() {
+        let mut v = view(400, 400);
+        v.rotate_to(10.0);
+        v.flip(Flip::Horizontal);
+        v.reset_transform();
+        assert_eq!((v.mirrored(), v.rotation()), (false, 0.0));
     }
 }
