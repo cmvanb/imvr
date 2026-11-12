@@ -301,7 +301,7 @@ fn jpeg_xl(bytes: &[u8]) -> Result<Image, ImageError> {
     Image::from_frames(frames)
 }
 
-/// Matches imv's SVG sniffing: an `<svg` tag within the first 4 KiB.
+/// Detects SVG by an `<svg` tag within the first 4 KiB.
 fn looks_like_svg(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(4096)];
     head.windows(4).any(|w| w == b"<svg" || w == b"<SVG")
@@ -337,7 +337,7 @@ fn svg(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
     })
 }
 
-// imv imposes no size limits, so large panoramas must load too.
+// Large panoramas must load, so decoders get no size limits.
 fn unlimited<D: ImageDecoder>(mut decoder: D) -> Result<D, ImageError> {
     decoder.set_limits(Limits::no_limits())?;
     Ok(decoder)
