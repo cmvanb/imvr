@@ -1,11 +1,23 @@
 //! Key repeat, driven by key press, key release, and focus events.
+//!
+//! Wayland leaves key repeat to the client. imv armed a repeat timer after
+//! a display roundtrip that could already have dispatched the key's release,
+//! so a quick tap while the viewer lagged repeated forever. It also ignored
+//! focus loss. Here the held key is the only state: release and focus loss
+//! clear it, and a repeat is due only while it exists, so a released key
+//! cannot repeat whatever order events arrive in.
+//!
+//! The event loop feeds events in, arms one timer for [`KeyRepeat::deadline`],
+//! and calls [`KeyRepeat::poll`] when it fires.
 
 use std::time::{Duration, Instant};
 
 /// The compositor's key repeat setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepeatRate {
+    /// Keys never repeat.
     Disabled,
+    /// Held keys repeat.
     Enabled {
         /// Time from the press to the first repeat.
         delay: Duration,
@@ -28,7 +40,7 @@ impl RepeatRate {
     }
 }
 
-/// Repeat state for the keyboard.
+/// Repeat state for one keyboard. `K` identifies a key, such as its keycode.
 #[derive(Debug)]
 pub struct KeyRepeat<K> {
     rate: RepeatRate,
@@ -42,10 +54,14 @@ struct Held<K> {
 }
 
 impl<K: Copy + Eq> KeyRepeat<K> {
+    /// Creates repeat state with no key held.
     pub fn new(rate: RepeatRate) -> Self {
         Self { rate, held: None }
     }
 
+    /// Records a key press at `now`. If `repeats` is true, as the keymap
+    /// decides per key, this key becomes the repeating key. A press of a
+    /// non-repeating key, such as a modifier, leaves the held key alone.
     pub fn press(&mut self, key: K, repeats: bool, now: Instant) {
         if !repeats {
             return;
@@ -58,12 +74,14 @@ impl<K: Copy + Eq> KeyRepeat<K> {
         }
     }
 
+    /// Records a key release. Releasing the repeating key stops the repeat.
     pub fn release(&mut self, key: K) {
         if self.held.as_ref().is_some_and(|h| h.key == key) {
             self.held = None;
         }
     }
 
+    /// Applies a new compositor setting. Disabling repeat stops the held key.
     pub fn set_rate(&mut self, rate: RepeatRate) {
         self.rate = rate;
         if rate == RepeatRate::Disabled {
@@ -71,10 +89,21 @@ impl<K: Copy + Eq> KeyRepeat<K> {
         }
     }
 
+    /// Records keyboard focus loss. The release goes to another surface, so
+    /// the repeat stops here.
     pub fn leave(&mut self) {
         self.held = None;
     }
 
+    /// When the next repeat is due, or `None` if no key is repeating.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.held.as_ref().map(|h| h.due)
+    }
+
+    /// Returns the repeating key if a repeat is due at `now`, and schedules
+    /// the next one an interval after `now`. A late call yields one repeat,
+    /// not a burst for every missed interval, so lag never queues extra
+    /// key presses.
     pub fn poll(&mut self, now: Instant) -> Option<K> {
         let RepeatRate::Enabled { interval, .. } = self.rate else {
             return None;
@@ -200,5 +229,16 @@ mod tests {
         r.press(36, true, t0);
         r.set_rate(RepeatRate::Disabled);
         assert_eq!(r.poll(t0 + DELAY), None);
+    }
+
+    #[test]
+    fn deadline_tracks_next_repeat_and_clears_on_release() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        let idle = r.deadline();
+        r.press(36, true, t0);
+        let held = r.deadline();
+        r.release(36);
+        assert_eq!((idle, held, r.deadline()), (None, Some(t0 + DELAY), None));
     }
 }
