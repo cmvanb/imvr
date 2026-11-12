@@ -27,8 +27,8 @@ cargo install --path .
 ```
 
 `cargo build --release` puts the binaries in `target/release/`.
-`cargo install --path .` copies them to `~/.cargo/bin/`. There are two
-binaries:
+`cargo install --path .` copies them to `~/.cargo/bin/`. The binaries
+are:
 
 - `imvr`, the viewer.
 - `imvr-msg`, which sends a command to a running viewer.
