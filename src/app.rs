@@ -590,7 +590,7 @@ impl App {
     }
 
     /// Runs one command, logging it if it does not parse.
-    pub fn run_command(&mut self, text: &str) {
+    fn run_command(&mut self, text: &str) {
         match self.parser.parse(text) {
             Ok(command) => self.execute(command),
             Err(err) => log(&format!("{err}: {}", text.trim())),
