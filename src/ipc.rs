@@ -103,8 +103,9 @@ fn accept_clients(listener: &UnixListener, sender: &Sender<String>, stopped: &At
 }
 
 fn read_commands(stream: UnixStream, sender: &Sender<String>) {
-    for line in BufReader::new(stream).lines() {
+    for line in BufReader::new(stream).split(b'\n') {
         let Ok(line) = line else { return };
+        let line = String::from_utf8_lossy(&line);
         let command = line.trim_end();
         if command.is_empty() {
             continue;
@@ -189,6 +190,16 @@ mod tests {
         let mut stream = UnixStream::connect(&path).unwrap();
         stream.write_all(b"\n  \nnext\n").unwrap();
         drop(stream);
+        assert_eq!(recv(&channel), "next");
+    }
+
+    #[test]
+    fn server_keeps_connection_after_invalid_utf8() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        let mut stream = UnixStream::connect(&path).unwrap();
+        stream.write_all(b"open \xff.png\nnext\n").unwrap();
+        drop(stream);
+        assert_eq!(recv(&channel), "open \u{fffd}.png");
         assert_eq!(recv(&channel), "next");
     }
 
