@@ -62,6 +62,7 @@ impl Template {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Text,
+    Words,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -146,7 +147,7 @@ fn render(words: &[Word], snapshot: &Snapshot) -> String {
                     quoted: false,
                 } => {
                     for c in text.chars() {
-                        if !c.is_alphanumeric() {
+                        if !c.is_alphanumeric() && !"*?[]!^-./_,:%@+=".contains(c) {
                             script.push('\\');
                         }
                         script.push(c);
@@ -427,6 +428,28 @@ fn scan(text: &str, mode: Mode) -> Result<Vec<Word>, ExpandError> {
     Ok(words)
 }
 
+/// Expands `text` into words as imv's `open` does with wordexp: blanks and
+/// unquoted expansions split words, and globs match files.
+pub fn expand_words(text: &str, snapshot: &Snapshot) -> Result<Vec<String>, ExpandError> {
+    let words = scan(text, Mode::Words)?;
+    let plain = words.iter().all(|word| {
+        !word.globs
+            && word
+                .pieces
+                .iter()
+                .all(|p| matches!(p, Piece::Literal { .. }))
+    });
+    if plain {
+        return Ok(words.iter().filter_map(|w| w.resolve(snapshot)).collect());
+    }
+    let script = format!(
+        "set -- {}; for w in \"$@\"; do printf '%s\\000' \"$w\"; done",
+        render(&words, snapshot)
+    );
+    let output = run_shell(&script, snapshot)?;
+    Ok(output.split_terminator('\0').map(str::to_owned).collect())
+}
+
 /// A template that cannot be expanded. imv shows [`EXPAND_ERROR_TEXT`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ExpandError {
@@ -699,6 +722,60 @@ mod tests {
             template.expand(&snapshot()),
             Err(ExpandError::Shell(_))
         ));
+    }
+
+    #[test]
+    fn words_split_on_blanks_and_honour_quotes() {
+        assert_eq!(
+            expand_words(r#"a.png  "b c.png" d\ e.png ''"#, &snapshot()).unwrap(),
+            ["a.png", "b c.png", "d e.png", ""]
+        );
+    }
+
+    #[test]
+    fn words_split_unquoted_variables_on_blanks() {
+        let spaced = Snapshot {
+            current_file: "/pics/my cat.png",
+            ..snapshot()
+        };
+        assert_eq!(
+            expand_words(r#"$imv_current_file "$imv_current_file""#, &spaced).unwrap(),
+            ["/pics/my", "cat.png", "/pics/my cat.png"]
+        );
+    }
+
+    #[test]
+    fn words_expand_globs_and_keep_unmatched_patterns() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b.png", "a.png", "c.jpg"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let dir = dir.path().display();
+        assert_eq!(
+            expand_words(&format!("'{dir}'/*.png '{dir}'/*.gif"), &snapshot()).unwrap(),
+            [
+                format!("{dir}/a.png"),
+                format!("{dir}/b.png"),
+                format!("{dir}/*.gif")
+            ]
+        );
+    }
+
+    #[test]
+    fn words_expand_tilde() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(
+            expand_words("~/x.png", &snapshot()).unwrap(),
+            [format!("{home}/x.png")]
+        );
+    }
+
+    #[test]
+    fn words_reject_unquoted_operator() {
+        assert_eq!(
+            expand_words("a.png; rm b", &snapshot()),
+            Err(ExpandError::BadChar(';'))
+        );
     }
 
     #[test]
