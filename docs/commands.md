@@ -8,7 +8,7 @@ Commands come from four places, and all of them use the same parser:
 - the `:` console,
 - key binds,
 - `-c` on the command line,
-- the IPC socket, through `imvr-msg` or `imv-msg`.
+- the IPC socket, through `imvr-msg`.
 
 ## Syntax
 
@@ -131,7 +131,7 @@ current scaling mode.
 
 Sets the scaling mode and resizes the image with it.
 
-| Mode | Effect | `$imv_scaling_mode` |
+| Mode | Effect | `$imvr_scaling_mode` |
 | --- | --- | --- |
 | `none` | Actual size. | `actual size` |
 | `shrink` | Scale down to fit the window, never up. | `shrink to fit` |
@@ -146,6 +146,8 @@ Sets the scaling mode and resizes the image with it.
 
 Sets the filter for images drawn larger than actual size. `next` switches
 to the other method. Downscaling always uses trilinear filtering.
+SVG images are drawn as vectors at every scale, so neither filter applies
+to them.
 
 ### background
 
@@ -191,8 +193,10 @@ All values are integers. To set a fractional duration, use `-t` or
 `close`, `close <index>`, or `close all`
 
 Removes the current image, the image at a 1-based index, or every image.
-An index of 0 is an error. Closing the current image selects the next
-image in the direction of the last move.
+An index of 0 is an error. An index past the end removes nothing. With
+more than one argument, `close` removes the current image.
+Closing the current image selects the next image in the direction of the
+last move. `close` restarts the slideshow timer.
 
 ### open
 
@@ -202,21 +206,26 @@ Adds paths to the list. `-r` loads directories recursively. The paths
 expand like shell words:
 
 - quotes and backslashes,
-- `$var` and `${var}`, including the `$imv_*` variables,
+- `$var` and `${var}`, including the `$imvr_*` variables,
 - `~`,
 - globs such as `*.png`. A glob that matches nothing stays as written.
 
 Unquoted `|`, `&`, `;`, `<`, `>`, `(`, `)`, `{`, `}`, and newline are
 errors. imvr runs `sh` only when the paths hold a glob, a variable, `~`, or
-command substitution.
+command substitution. With `recursive` set in the config file, every
+`open` loads directories recursively.
+
+If the paths fail to expand, imvr logs the reason, such as
+`illegal unquoted character '|'`, and adds nothing.
 
 ### exec
 
 `exec <command>`
 
-Runs the rest of the line with `sh -c`. The command gets the `$imv_*`
+Runs the rest of the line with `sh -c`. The command gets the `$imvr_*`
 variables in its environment and stdin from `/dev/null`. Its stdout and
-stderr are imvr's. imvr does not wait for it to finish. See
+stderr are imvr's. imvr does not wait for it to finish. If `sh` fails to
+start, imvr logs `exec failed: <reason>`. See
 [Environment variables](environment.md).
 
 ## Other
@@ -228,8 +237,9 @@ stderr are imvr's. imvr does not wait for it to finish. See
 Binds a key sequence to one or more commands, as a `[binds]` entry does,
 without the `=`. The commands are the rest of the line, split on `;`.
 A bind that conflicts with an existing bind logs
-`Bind conflict for <keys>` and changes nothing. See
-[Keys and default binds](keys.md).
+`Bind conflict for <keys>` and changes nothing. In that message, the key
+names are joined without `<` and `>`. Keys that fail to parse log the
+reason. See [Keys and default binds](keys.md).
 
 ### quit
 
