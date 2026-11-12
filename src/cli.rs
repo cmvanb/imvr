@@ -1,4 +1,4 @@
-//! Command-line arguments, with imv's short options.
+//! Command-line arguments, as short options.
 
 use std::ffi::OsString;
 
@@ -47,7 +47,7 @@ pub struct Cli {
 
 impl Cli {
     /// Overrides config `options` with every option given on the command
-    /// line, as imv applies arguments after its config file.
+    /// line, since arguments take precedence over the config file.
     pub fn apply(&self, options: &mut Options) {
         options.fullscreen |= self.fullscreen;
         options.recursive |= self.recursive;
@@ -80,7 +80,7 @@ impl Cli {
     }
 }
 
-/// A command line imv would abort on. Messages match imv's.
+/// A command line the viewer aborts on.
 #[derive(Debug, Error, PartialEq)]
 pub enum CliError {
     #[error("Unknown argument '{0}'. Aborting.")]
@@ -99,7 +99,7 @@ pub enum CliError {
     Height,
 }
 
-/// Parses arguments, without the program name, with imv's getopt string
+/// Parses arguments, without the program name, with the getopt string
 /// `frdxhvli:u:s:n:b:t:c:w:W:H:`.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocation, CliError> {
     use lexopt::Arg::{Long, Short, Value};
@@ -143,7 +143,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocation, Cli
                         .map_err(|_| CliError::Background)?,
                 )
             }
-            // imv reads the duration with strtod, so text that is not a number means 0.
+            // A duration that is not a number means 0.
             Short('t') => {
                 cli.slideshow = Some(value(&mut parser, 't')?.trim().parse().unwrap_or(0.0))
             }
