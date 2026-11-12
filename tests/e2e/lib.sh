@@ -43,7 +43,7 @@ e2e_make_images() {
 e2e_launch() {
     local bin=$1
     printf '[options]\nsuppress_default_binds = true\n[binds]\nj = next\nq = quit\n' > "$e2e_root/config"
-    (cd "$e2e_root/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$e2e_root/config" \
+    (cd "$e2e_root/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imvr_config="$e2e_root/config" \
         "$bin" . > "$e2e_root/viewer.log" 2>&1) &
     viewer_pid=$!
     local i

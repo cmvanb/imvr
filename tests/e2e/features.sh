@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# imv feature parity, checked in a headless sway through IPC, the window
+# Viewer features, checked in a headless sway through IPC, the window
 # tree, screenshots, and stdout.
 # Usage: tests/e2e/features.sh <viewer binary> [<msg binary>]
 # Exits with the number of failed checks.
@@ -27,12 +27,12 @@ trap 'kill "${viewer_pid:-}" 2> /dev/null; e2e_stop_sway' EXIT
 launch() {
     local dir=$1
     shift
-    (cd "$dir" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$work/config" \
+    (cd "$dir" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imvr_config="$work/config" \
         "$bin" "$@" > "$work/stdout" 2> "$work/stderr") &
     viewer_pid=$!
     local i
     for i in $(seq 50); do
-        [ -n "$(title)" ] && [ -S "$XDG_RUNTIME_DIR/imv-$viewer_pid.sock" ] && return 0
+        [ -n "$(title)" ] && [ -S "$XDG_RUNTIME_DIR/imvr-$viewer_pid.sock" ] && return 0
         sleep 0.1
     done
     echo "FAIL launch $*: no window"
@@ -76,7 +76,7 @@ fullscreen_mode() {
 }
 
 launch "$work/imgs" .
-check "opens a directory sorted, fitted" "$(title)" '^imv - \[1/5\] \[64x64\] \[[0-9]+%\] .*/a1\.png \[scale to fit\]$'
+check "opens a directory sorted, fitted" "$(title)" '^imvr - \[1/5\] \[64x64\] \[[0-9]+%\] .*/a1\.png \[scale to fit\]$'
 send next 2
 check "next with count" "$(title)" '\[3/5\]'
 send goto -1
@@ -106,9 +106,9 @@ check "background color around image" "$(pixel 10 10)" '^0 255 0$'
 send overlay
 check "overlay darkens the top edge" "$(pixel 2 2)" '^0 [5-6][0-9] 0$'
 send overlay
-send exec 'echo "$imv_current_index $imv_file_count $imv_scaling_mode" > '"$work/exec.txt"
+send exec 'echo "$imvr_current_index $imvr_file_count $imvr_scaling_mode" > '"$work/exec.txt"
 sleep 0.3
-check "exec gets imv variables" "$(cat "$work/exec.txt" 2> /dev/null)" '^1 [45] actual size$'
+check "exec gets imvr variables" "$(cat "$work/exec.txt" 2> /dev/null)" '^1 [45] actual size$'
 send bind x next
 WAYLAND_DISPLAY=$display wtype -s 300 x
 sleep 0.3
@@ -116,11 +116,6 @@ check "bind command adds a key bind" "$(title)" '\[2/'
 WAYLAND_DISPLAY=$display wtype -s 300 ':' -s 100 'goto 1' -k Return
 sleep 0.3
 check "console runs a typed command" "$(title)" '\[1/'
-if command -v imv-msg > /dev/null; then
-    imv-msg "$viewer_pid" next
-    sleep 0.3
-    check "imv-msg drives imvr" "$(title)" '\[2/'
-fi
 send quit
 sleep 0.5
 check "quit exits" "$(kill -0 "$viewer_pid" 2>&1)" 'No such process'
@@ -135,7 +130,7 @@ check "-n 1 loads the first image" "$(pixel 640 400)" '^255 0 0$'
 stop
 
 launch "$work/imgs" .
-sock=$XDG_RUNTIME_DIR/imv-$viewer_pid.sock
+sock=$XDG_RUNTIME_DIR/imvr-$viewer_pid.sock
 kill -TERM "$viewer_pid"
 wait "$viewer_pid" 2> /dev/null
 check "SIGTERM removes the IPC socket" "$([ -e "$sock" ] && echo left || echo removed)" '^removed$'
@@ -161,13 +156,13 @@ check "toggle_playing pauses the slideshow" "$(title)" '\[3/5\]'
 stop
 
 printf '%s\n' a2.png a4.png | (cd "$work/imgs" \
-    && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$work/config" "$bin" > /dev/null 2>&1) &
+    && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imvr_config="$work/config" "$bin" > /dev/null 2>&1) &
 viewer_pid=$!
 sleep 1.5
 check "paths from stdin" "$(title)" '\[1/2\] .*/a2\.png'
 stop
 
-(cd "$work/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$work/config" \
+(cd "$work/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imvr_config="$work/config" \
     "$bin" -f - < a3.png > /dev/null 2>&1) &
 viewer_pid=$!
 sleep 1.5
@@ -201,18 +196,5 @@ if [ "$a" = "255 0 0" ]; then other="0 0 255"; else other="255 0 0"; fi
 send next_frame
 check "next_frame steps a paused animation" "$(pixel 640 400)" "^$other\$"
 stop
-
-if command -v imv-wayland > /dev/null; then
-    (cd "$work/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$work/config" \
-        imv-wayland . > /dev/null 2>&1) &
-    viewer_pid=$!
-    for _ in $(seq 50); do
-        [ -S "$XDG_RUNTIME_DIR/imv-$viewer_pid.sock" ] && [ -n "$(title)" ] && break
-        sleep 0.1
-    done
-    send next
-    check "imvr-msg drives imv" "$(title)" '\[2/5\]'
-    stop
-fi
 
 exit "$failures"

@@ -184,7 +184,7 @@ impl Viewport {
     }
 
     /// The scale as a whole percentage, truncated, as imv exports it in
-    /// `$imv_scale`.
+    /// `$imvr_scale`.
     pub fn scale_percent(&self) -> i32 {
         (self.scale * 100.0) as i32
     }

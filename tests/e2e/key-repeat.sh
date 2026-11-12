@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Key repeat scenarios that made imv run away, checked in a headless sway.
+# Key repeat scenarios: a tap while lagging, focus loss while a key is held,
+# and a normal hold, checked in a headless sway.
 # Usage: tests/e2e/key-repeat.sh <viewer binary>
 # Exits nonzero if any scenario fails.
 set -u
@@ -30,7 +31,7 @@ e2e_launch "$bin" || exit 2
 WAYLAND_DISPLAY=$display wtype -s 300 -P j -s 4000 &
 typist=$!
 sleep 1.5
-(cd "$e2e_root/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imv_config="$e2e_root/config" \
+(cd "$e2e_root/imgs" && exec env -u DISPLAY WAYLAND_DISPLAY="$display" imvr_config="$e2e_root/config" \
     "$bin" img001.png > /dev/null 2>&1) &
 other=$!
 sleep 1

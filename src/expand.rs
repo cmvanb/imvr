@@ -7,12 +7,12 @@ use thiserror::Error;
 use crate::types::ScalingMode;
 
 /// imv's default window title template.
-pub const DEFAULT_TITLE_TEXT: &str = "imv - [${imv_current_index}/${imv_file_count}] \
-     [${imv_width}x${imv_height}] [${imv_scale}%] $imv_current_file [$imv_scaling_mode]";
+pub const DEFAULT_TITLE_TEXT: &str = "imvr - [${imvr_current_index}/${imvr_file_count}] \
+     [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]";
 
 /// imv's default overlay template.
-pub const DEFAULT_OVERLAY_TEXT: &str = "[${imv_current_index}/${imv_file_count}] \
-     [${imv_width}x${imv_height}] [${imv_scale}%] $imv_current_file [$imv_scaling_mode]";
+pub const DEFAULT_OVERLAY_TEXT: &str = "[${imvr_current_index}/${imvr_file_count}] \
+     [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]";
 
 /// The text imv shows in place of a template that fails to expand.
 pub const EXPAND_ERROR_TEXT: &str = "error expanding text";
@@ -464,7 +464,7 @@ pub enum ExpandError {
     Shell(String),
 }
 
-/// The viewer state imv exports as `$imv_*` variables.
+/// The viewer state imv exports as `$imvr_*` variables.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Snapshot<'a> {
     /// Process id of this viewer.
@@ -492,10 +492,10 @@ pub struct Snapshot<'a> {
 }
 
 impl Snapshot<'_> {
-    /// The value of variable `name`: an `imv_*` variable from this snapshot,
+    /// The value of variable `name`: an `imvr_*` variable from this snapshot,
     /// else the process environment, else empty.
     fn lookup(&self, name: &str) -> String {
-        if name.starts_with("imv_")
+        if name.starts_with("imvr_")
             && let Some((_, value)) = self.vars().into_iter().find(|(var, _)| *var == name)
         {
             return value;
@@ -503,7 +503,7 @@ impl Snapshot<'_> {
         std::env::var(name).unwrap_or_default()
     }
 
-    /// Every `imv_*` variable with its value formatted as imv formats it,
+    /// Every `imvr_*` variable with its value formatted as imv formats it,
     /// ready for [`std::process::Command::envs`].
     pub fn vars(&self) -> [(&'static str, String); 11] {
         let index = if self.file_count == 0 {
@@ -512,21 +512,21 @@ impl Snapshot<'_> {
             self.current_index + 1
         };
         [
-            ("imv_pid", self.pid.to_string()),
-            ("imv_current_file", self.current_file.to_owned()),
-            ("imv_scaling_mode", self.scaling_mode.label().to_owned()),
-            ("imv_loading", u8::from(self.loading).to_string()),
-            ("imv_current_index", index.to_string()),
-            ("imv_file_count", self.file_count.to_string()),
-            ("imv_width", self.width.to_string()),
-            ("imv_height", self.height.to_string()),
-            ("imv_scale", ((self.scale * 100.0) as i32).to_string()),
+            ("imvr_pid", self.pid.to_string()),
+            ("imvr_current_file", self.current_file.to_owned()),
+            ("imvr_scaling_mode", self.scaling_mode.label().to_owned()),
+            ("imvr_loading", u8::from(self.loading).to_string()),
+            ("imvr_current_index", index.to_string()),
+            ("imvr_file_count", self.file_count.to_string()),
+            ("imvr_width", self.width.to_string()),
+            ("imvr_height", self.height.to_string()),
+            ("imvr_scale", ((self.scale * 100.0) as i32).to_string()),
             (
-                "imv_slideshow_duration",
+                "imvr_slideshow_duration",
                 format!("{:.6}", self.slideshow_duration),
             ),
             (
-                "imv_slideshow_elapsed",
+                "imvr_slideshow_elapsed",
                 format!("{:.6}", self.slideshow_elapsed),
             ),
         ]
@@ -599,7 +599,7 @@ mod tests {
         assert!(!template.needs_shell());
         assert_eq!(
             template.expand(&snapshot()).unwrap(),
-            "imv - [3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
+            "imvr - [3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
         );
     }
 
@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn empty_unquoted_expansion_removes_its_word() {
-        assert_eq!(expand("a $imv_unset_var b"), "a b");
+        assert_eq!(expand("a $imvr_unset_var b"), "a b");
     }
 
     #[test]
@@ -638,14 +638,14 @@ mod tests {
 
     #[test]
     fn variable_name_ends_at_first_non_name_character() {
-        assert_eq!(expand("${imv_width}px $imv_height%"), "640px 480%");
+        assert_eq!(expand("${imvr_width}px $imvr_height%"), "640px 480%");
     }
 
     #[test]
     fn single_quotes_and_backslash_suppress_expansion() {
         assert_eq!(
-            expand(r#"'$imv_width' \$imv_width "\$imv_width""#),
-            "$imv_width $imv_width $imv_width"
+            expand(r#"'$imvr_width' \$imvr_width "\$imvr_width""#),
+            "$imvr_width $imvr_width $imvr_width"
         );
     }
 
@@ -696,7 +696,7 @@ mod tests {
     #[test]
     fn shell_sees_imv_variables() {
         assert_eq!(
-            expand(r#""$(echo "$imv_current_file")" [$(echo $imv_width)]"#),
+            expand(r#""$(echo "$imvr_current_file")" [$(echo $imvr_width)]"#),
             "/pics/cat.png [640]"
         );
     }
@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn shell_path_keeps_quoting_glob_joining_and_word_removal() {
         assert_eq!(
-            expand(r#""it's"  $(true)  "a  $(echo b)" [z]  $$  ${imv_nope:-z}"#),
+            expand(r#""it's"  $(true)  "a  $(echo b)" [z]  $$  ${imvr_nope:-z}"#),
             "it's a  b [z]  4242  z"
         );
     }
@@ -739,7 +739,7 @@ mod tests {
             ..snapshot()
         };
         assert_eq!(
-            expand_words(r#"$imv_current_file "$imv_current_file""#, &spaced).unwrap(),
+            expand_words(r#"$imvr_current_file "$imvr_current_file""#, &spaced).unwrap(),
             ["/pics/my", "cat.png", "/pics/my cat.png"]
         );
     }

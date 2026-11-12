@@ -134,7 +134,7 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("x", "close"),
     ("f", "fullscreen"),
     ("d", "overlay"),
-    ("p", "exec echo $imv_current_file"),
+    ("p", "exec echo $imvr_current_file"),
     ("<Up>", "zoom 1"),
     ("<Shift+plus>", "zoom 1"),
     ("i", "zoom 1"),

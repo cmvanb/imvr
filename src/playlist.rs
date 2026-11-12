@@ -20,7 +20,7 @@ pub enum Entry {
 }
 
 impl fmt::Display for Entry {
-    /// Prints the path, or `-` for stdin, as `imv -l` and `$imv_current_file` do.
+    /// Prints the path, or `-` for stdin, as `imv -l` and `$imvr_current_file` do.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::File(path) => write!(f, "{}", path.display()),

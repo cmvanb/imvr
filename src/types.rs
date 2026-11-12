@@ -47,7 +47,7 @@ impl ScalingMode {
         Self::CYCLE[(i + 1) % Self::CYCLE.len()]
     }
 
-    /// The human-readable label exported as `$imv_scaling_mode`.
+    /// The human-readable label exported as `$imvr_scaling_mode`.
     pub fn label(self) -> &'static str {
         match self {
             Self::None => "actual size",

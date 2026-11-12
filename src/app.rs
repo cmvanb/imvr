@@ -58,7 +58,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
     let window = Window::open(
         &WindowOptions {
             app_id: startup.app_id.clone(),
-            title: "imv".to_owned(),
+            title: "imvr".to_owned(),
             width: u32::try_from(startup.options.width).unwrap_or(1),
             height: u32::try_from(startup.options.height).unwrap_or(1),
             fullscreen: startup.options.fullscreen,
@@ -723,7 +723,7 @@ impl App {
         self.restart_slideshow();
     }
 
-    /// Runs a shell command with the `imv_*` variables, without blocking
+    /// Runs a shell command with the `imvr_*` variables, without blocking
     /// the viewer. imv waited for the command with `system`.
     fn exec(&self, shell: &str) {
         let file = self.current_file();

@@ -39,7 +39,7 @@ pub enum IpcError {
 }
 
 /// Returns the socket path of the imv or imvr instance with process id
-/// `pid`: `$XDG_RUNTIME_DIR/imv-$PID.sock`, or `/tmp/imv-$PID.sock` when
+/// `pid`: `$XDG_RUNTIME_DIR/imvr-$PID.sock`, or `/tmp/imvr-$PID.sock` when
 /// `XDG_RUNTIME_DIR` is unset.
 pub fn socket_path(pid: u32) -> PathBuf {
     socket_path_in(std::env::var_os("XDG_RUNTIME_DIR").as_deref(), pid)
@@ -47,9 +47,9 @@ pub fn socket_path(pid: u32) -> PathBuf {
 
 fn socket_path_in(runtime_dir: Option<&OsStr>, pid: u32) -> PathBuf {
     // Concatenate like imv's snprintf so an empty XDG_RUNTIME_DIR yields
-    // the same "/imv-$PID.sock" path.
+    // the same "/imvr-$PID.sock" path.
     let mut path = runtime_dir.unwrap_or(OsStr::new("/tmp")).to_os_string();
-    path.push(format!("/imv-{pid}.sock"));
+    path.push(format!("/imvr-{pid}.sock"));
     PathBuf::from(path)
 }
 
@@ -177,7 +177,7 @@ mod tests {
 
     fn bind_in_tempdir() -> (tempfile::TempDir, PathBuf, Server, Channel<String>) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("imv-1.sock");
+        let path = dir.path().join("imvr-1.sock");
         let (server, channel) = Server::bind(&path).unwrap();
         (dir, path, server, channel)
     }
@@ -186,13 +186,13 @@ mod tests {
     fn socket_path_lives_in_runtime_dir() {
         assert_eq!(
             socket_path_in(Some(OsStr::new("/run/user/1000")), 4242),
-            PathBuf::from("/run/user/1000/imv-4242.sock")
+            PathBuf::from("/run/user/1000/imvr-4242.sock")
         );
     }
 
     #[test]
     fn socket_path_falls_back_to_tmp() {
-        assert_eq!(socket_path_in(None, 7), PathBuf::from("/tmp/imv-7.sock"));
+        assert_eq!(socket_path_in(None, 7), PathBuf::from("/tmp/imvr-7.sock"));
     }
 
     #[test]
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn bind_replaces_stale_socket_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("imv-1.sock");
+        let path = dir.path().join("imvr-1.sock");
         drop(UnixListener::bind(&path).unwrap());
         assert!(path.exists());
         // A process forked by a concurrent test holds a copy of the listener
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn send_writes_command_and_newline_like_imv_msg() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("imv-1.sock");
+        let path = dir.path().join("imvr-1.sock");
         let listener = UnixListener::bind(&path).unwrap();
         send(&path, "open a b").unwrap();
         let mut bytes = Vec::new();
@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn send_without_server_fails_to_connect() {
         let dir = tempfile::tempdir().unwrap();
-        let err = send(&dir.path().join("imv-1.sock"), "next").unwrap_err();
+        let err = send(&dir.path().join("imvr-1.sock"), "next").unwrap_err();
         assert!(matches!(err, IpcError::Connect { .. }), "{err:?}");
     }
 

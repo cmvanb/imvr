@@ -106,7 +106,7 @@ fn run() -> anyhow::Result<ExitCode> {
         commands: cli.commands,
         stdin_data,
         paths_from_stdin: role == StdinRole::PathList,
-        app_id: cli.app_id.unwrap_or_else(|| "imv".to_owned()),
+        app_id: cli.app_id.unwrap_or_else(|| "imvr".to_owned()),
     })?;
     if list_at_exit {
         for entry in remaining {

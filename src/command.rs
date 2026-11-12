@@ -831,8 +831,8 @@ mod tests {
     #[test]
     fn exec_keeps_shell_command_text_verbatim() {
         assert_eq!(
-            parse(r#"exec  echo "$imv_current_file" | wl-copy  "#).unwrap(),
-            Command::Exec(r#"echo "$imv_current_file" | wl-copy  "#.into())
+            parse(r#"exec  echo "$imvr_current_file" | wl-copy  "#).unwrap(),
+            Command::Exec(r#"echo "$imvr_current_file" | wl-copy  "#.into())
         );
     }
 
