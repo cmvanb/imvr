@@ -403,4 +403,85 @@ mod tests {
         expected.resize(100, WHITE);
         assert_eq!(right_edge(&frame), expected);
     }
+
+    #[test]
+    fn overlay_at_bottom_reaches_window_bottom() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_overlay(c, &font, &overlay("a", OverlayPosition::Bottom), 1));
+        let box_height = font.line_height(1) + 5;
+        let mut expected = vec![WHITE; 100 - box_height];
+        expected.resize(100, NAVY);
+        assert_eq!(right_edge(&frame), expected);
+    }
+
+    #[test]
+    fn overlay_background_alpha_blends_over_frame() {
+        let font = load("monospace");
+        let mut look = overlay("a", OverlayPosition::Top);
+        look.background_color = Rgb::default();
+        look.background_alpha = 195;
+        let frame = paint(|c| draw_overlay(c, &font, &look, 1));
+        assert_eq!(
+            at(&frame, 199, 0),
+            Rgb {
+                r: 60,
+                g: 60,
+                b: 60
+            }
+        );
+    }
+
+    #[test]
+    fn overlay_box_grows_by_a_line_per_text_line() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_overlay(c, &font, &overlay("a\nb", OverlayPosition::Top), 1));
+        let navy_rows = right_edge(&frame).iter().filter(|&&p| p == NAVY).count();
+        assert_eq!(navy_rows, 2 * font.line_height(1) + 5);
+    }
+
+    #[test]
+    fn overlay_padding_and_text_follow_ui_scale() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_overlay(c, &font, &overlay("a", OverlayPosition::Top), 2));
+        let navy_rows = right_edge(&frame).iter().filter(|&&p| p == NAVY).count();
+        assert_eq!(navy_rows, font.line_height(2) + 10);
+    }
+
+    /// The brightest red channel in the box, which only text can raise.
+    fn brightest(frame: &[u8], rows: std::ops::Range<usize>) -> u8 {
+        rows.flat_map(|y| (0..200).map(move |x| (x, y)))
+            .map(|(x, y)| at(frame, x, y).r)
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn overlay_text_is_drawn_in_text_color() {
+        let font = load("monospace");
+        let mut look = overlay("MW", OverlayPosition::Top);
+        look.background_color = Rgb::default();
+        let frame = paint(|c| draw_overlay(c, &font, &look, 1));
+        assert_eq!(brightest(&frame, 0..font.line_height(1)), 255);
+    }
+
+    #[test]
+    fn overlay_text_alpha_fades_text() {
+        let font = load("monospace");
+        let mut look = overlay("MW", OverlayPosition::Top);
+        look.background_color = Rgb::default();
+        look.text_alpha = 128;
+        let frame = paint(|c| draw_overlay(c, &font, &look, 1));
+        assert_eq!(brightest(&frame, 0..font.line_height(1)), 128);
+    }
+
+    #[test]
+    fn second_overlay_line_is_drawn_below_the_first() {
+        let font = load("monospace");
+        let mut look = overlay("\nMW", OverlayPosition::Top);
+        look.background_color = Rgb::default();
+        let frame = paint(|c| draw_overlay(c, &font, &look, 1));
+        let lh = font.line_height(1);
+        let lines = [brightest(&frame, 0..lh), brightest(&frame, lh..2 * lh)];
+        assert_eq!(lines, [0, 255]);
+    }
 }
