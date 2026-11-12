@@ -235,6 +235,32 @@ mod tests {
     }
 
     #[test]
+    fn channel_delivers_commands_to_calloop_event_loop() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        let mut event_loop = calloop::EventLoop::<Vec<String>>::try_new().unwrap();
+        event_loop
+            .handle()
+            .insert_source(channel, |event, _, received| {
+                if let channel::Event::Msg(command) = event {
+                    received.push(command);
+                }
+            })
+            .unwrap();
+
+        send(&path, "next").unwrap();
+        send(&path, "prev").unwrap();
+        let mut received = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while received.len() < 2 && Instant::now() < deadline {
+            event_loop
+                .dispatch(Duration::from_millis(100), &mut received)
+                .unwrap();
+        }
+        received.sort();
+        assert_eq!(received, ["next", "prev"]);
+    }
+
+    #[test]
     fn server_skips_blank_lines() {
         let (_dir, path, _server, channel) = bind_in_tempdir();
         let mut stream = UnixStream::connect(&path).unwrap();
