@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::types::{Background, Rgb, ScalingMode, Upscaling};
+use thiserror::Error;
+
+use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, parse_alpha, parse_bool};
 
 /// Where the view centres an image when it is shown, as fractions of the
 /// image size: 0.5 is the middle.
@@ -110,10 +112,74 @@ impl Default for Options {
     }
 }
 
+/// How imv reacts to a config [`Problem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// imv logs it and starts normally.
+    Warning,
+    /// imv logs it, finishes reading the file, then refuses to start.
+    Error,
+}
+
+/// Something wrong in a config file.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum Problem {
+    /// An `[options]` name imv does not know.
+    #[error("ignoring unknown option: {0}")]
+    UnknownOption(String),
+    /// An `[options]` value that does not parse; the option keeps its
+    /// previous value.
+    #[error("invalid value for {option}: {source}")]
+    InvalidValue {
+        /// The option name.
+        option: String,
+        /// Why the value was rejected.
+        source: ParseError,
+    },
+    /// An entry before any section, or in a section other than
+    /// `[options]`, `[aliases]`, or `[binds]`.
+    #[error("'{name}' is in unknown section '[{section}]'")]
+    OutsideSection {
+        /// The section name, empty before the first header.
+        section: String,
+        /// The entry name.
+        name: String,
+    },
+    /// A `[` header without a closing `]`.
+    #[error("section header has no closing ']'")]
+    UnclosedSection,
+    /// A line that is neither a header, a comment, nor `name = value`.
+    #[error("line has no '=' or ':'")]
+    MissingSeparator,
+}
+
+/// A [`Problem`] and the 1-based line it is on.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("line {line}: {problem}")]
+pub struct Diagnostic {
+    /// The 1-based line number.
+    pub line: usize,
+    /// What is wrong.
+    pub problem: Problem,
+}
+
+impl Diagnostic {
+    /// Whether imv would still start with this problem in its config.
+    pub fn severity(&self) -> Severity {
+        match self.problem {
+            Problem::UnknownOption(_) => Severity::Warning,
+            _ => Severity::Error,
+        }
+    }
+}
+
 /// A parsed config file. Binds and aliases are kept as raw strings in
 /// file order for the bind table and command layer to apply.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
+    /// Problems found while parsing, in file order. Parsing continues past
+    /// each one, as imv does.
+    pub diagnostics: Vec<Diagnostic>,
     /// The `[options]` settings.
     pub options: Options,
     /// `[aliases]` entries as (alias, command), in file order.
@@ -131,8 +197,13 @@ impl Config {
     pub fn parse(text: &str) -> Self {
         let mut parser = Parser::default();
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        for line in text.split('\n') {
-            parser.line(line);
+        for (index, line) in text.split('\n').enumerate() {
+            if let Err(problem) = parser.line(line) {
+                parser.config.diagnostics.push(Diagnostic {
+                    line: index + 1,
+                    problem,
+                });
+            }
         }
         parser.config
     }
@@ -146,42 +217,147 @@ struct Parser {
 }
 
 impl Parser {
-    fn line(&mut self, raw: &str) {
+    fn line(&mut self, raw: &str) -> Result<(), Problem> {
         let start = raw.trim_start_matches(is_c_space);
         let indented = start.len() < raw.len();
         let start = start.trim_end_matches(is_c_space);
         if start.is_empty() || start.starts_with([';', '#']) {
+            Ok(())
         } else if indented && !self.prev_name.is_empty() {
             let value = start[..find_chars_or_comment(start, "")].trim_end_matches(is_c_space);
             let name = std::mem::take(&mut self.prev_name);
-            self.entry(&name, value);
+            let result = self.entry(&name, value);
             self.prev_name = name;
+            result
         } else if let Some(header) = start.strip_prefix('[') {
             let end = find_chars_or_comment(header, "]");
-            if header[end..].starts_with(']') {
-                self.section = header[..end].to_owned();
-                self.prev_name.clear();
+            if !header[end..].starts_with(']') {
+                return Err(Problem::UnclosedSection);
             }
+            self.section = header[..end].to_owned();
+            self.prev_name.clear();
+            Ok(())
         } else {
             let end = find_chars_or_comment(start, "=:");
-            if end < start.len() && start[end..].starts_with(['=', ':']) {
-                let name = start[..end].trim_end_matches(is_c_space);
-                let value = &start[end + 1..];
-                let value = value[..find_chars_or_comment(value, "")].trim_matches(is_c_space);
-                self.prev_name = name.to_owned();
-                self.entry(name, value);
+            if !start[end..].starts_with(['=', ':']) {
+                return Err(Problem::MissingSeparator);
             }
+            let name = start[..end].trim_end_matches(is_c_space);
+            let value = &start[end + 1..];
+            let value = value[..find_chars_or_comment(value, "")].trim_matches(is_c_space);
+            self.prev_name = name.to_owned();
+            self.entry(name, value)
         }
     }
 
-    fn entry(&mut self, name: &str, value: &str) {
+    fn entry(&mut self, name: &str, value: &str) -> Result<(), Problem> {
         let pair = (name.to_owned(), value.to_owned());
         match self.section.as_str() {
             "binds" => self.config.binds.push(pair),
             "aliases" => self.config.aliases.push(pair),
-            _ => {}
+            "options" if name == "suppress_default_binds" => {
+                if parse_bool(value) {
+                    self.config.options.suppress_default_binds = true;
+                    // imv clears the bind table here, which drops binds
+                    // read earlier in the file too.
+                    self.config.binds.clear();
+                }
+            }
+            "options" => self.config.options.set(name, value)?,
+            section => {
+                return Err(Problem::OutsideSection {
+                    section: section.to_owned(),
+                    name: name.to_owned(),
+                });
+            }
         }
+        Ok(())
     }
+}
+
+impl Options {
+    fn set(&mut self, name: &str, value: &str) -> Result<(), Problem> {
+        let invalid = |source| Problem::InvalidValue {
+            option: name.to_owned(),
+            source,
+        };
+        match name {
+            "fullscreen" => self.fullscreen = parse_bool(value),
+            "width" => self.width = leading_int(value).0,
+            "height" => self.height = leading_int(value).0,
+            "overlay" => self.overlay = parse_bool(value),
+            "upscaling_method" => self.upscaling_method = value.parse().map_err(invalid)?,
+            "recursive" => self.recursive = parse_bool(value),
+            "loop_input" => self.loop_input = parse_bool(value),
+            "list_files_at_exit" => self.list_files_at_exit = parse_bool(value),
+            "scaling_mode" => self.scaling_mode = value.parse().map_err(invalid)?,
+            "initial_pan" => {
+                let (x, rest) = leading_int(value);
+                let (y, _) = leading_int(rest);
+                self.initial_pan = PanFactor {
+                    x: f64::from(x) / 100.0,
+                    y: f64::from(y) / 100.0,
+                };
+            }
+            "background" => self.background = value.parse().map_err(invalid)?,
+            "slideshow_duration" => self.slideshow_duration = leading_float(value),
+            "overlay_text_color" => self.overlay_text_color = value.parse().map_err(invalid)?,
+            "overlay_text_alpha" => {
+                self.overlay_text_alpha = parse_alpha(value).map_err(invalid)?
+            }
+            "overlay_background_color" => {
+                self.overlay_background_color = value.parse().map_err(invalid)?;
+            }
+            "overlay_background_alpha" => {
+                self.overlay_background_alpha = parse_alpha(value).map_err(invalid)?;
+            }
+            "overlay_position_bottom" => self.overlay_position_bottom = parse_bool(value),
+            "overlay_font" => {
+                self.overlay_font = match value.split_once(':') {
+                    Some((name, size)) => Font {
+                        name: name.to_owned(),
+                        size: leading_int(size).0,
+                    },
+                    None => Font {
+                        name: value.to_owned(),
+                        size: 24,
+                    },
+                };
+            }
+            "overlay_text" => self.overlay_text = value.to_owned(),
+            "title_text" => self.title_text = value.to_owned(),
+            _ => return Err(Problem::UnknownOption(name.to_owned())),
+        }
+        Ok(())
+    }
+}
+
+/// Reads a leading base-10 integer the way C `strtol` does, returning it
+/// and the text after it, or 0 and the whole input when there is none.
+fn leading_int(s: &str) -> (i32, &str) {
+    let t = s.trim_start_matches(is_c_space);
+    let sign = usize::from(t.starts_with(['+', '-']));
+    let digits = t[sign..].bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return (0, s);
+    }
+    let end = sign + digits;
+    let saturated = if t.starts_with('-') {
+        i32::MIN
+    } else {
+        i32::MAX
+    };
+    (t[..end].parse().unwrap_or(saturated), &t[end..])
+}
+
+/// Reads a leading decimal number the way C `strtod` does, or 0.
+fn leading_float(s: &str) -> f64 {
+    let t = s.trim_start_matches(is_c_space);
+    (1..=t.len())
+        .rev()
+        .filter(|&end| t.is_char_boundary(end))
+        .find_map(|end| t[..end].parse().ok())
+        .unwrap_or(0.0)
 }
 
 fn is_c_space(c: char) -> bool {
@@ -347,6 +523,218 @@ mod tests {
     fn crlf_line_endings_and_bom_are_accepted() {
         let config = Config::parse("\u{feff}[binds]\r\nx = close\r\n");
         assert_eq!(config.binds, pairs(&[("x", "close")]));
+    }
+
+    fn options(body: &str) -> Options {
+        Config::parse(&format!("[options]\n{body}")).options
+    }
+
+    #[test]
+    fn boolean_options_use_imv_truthy_words() {
+        let o = options(
+            "fullscreen = yes\noverlay = on\nrecursive = 1\nloop_input = no\n\
+             list_files_at_exit = true\noverlay_position_bottom = TRUE\n",
+        );
+        let got = (
+            o.fullscreen,
+            o.overlay,
+            o.recursive,
+            o.loop_input,
+            o.list_files_at_exit,
+            o.overlay_position_bottom,
+        );
+        assert_eq!(got, (true, true, true, false, true, false));
+    }
+
+    #[test]
+    fn enum_options_parse_imv_names() {
+        let o = options("scaling_mode = crop\nupscaling_method = nearest_neighbour\n");
+        assert_eq!(
+            (o.scaling_mode, o.upscaling_method),
+            (ScalingMode::Crop, Upscaling::NearestNeighbour)
+        );
+    }
+
+    #[test]
+    fn color_options_parse_hex() {
+        let o = options(
+            "background = checks\noverlay_text_color = #102030\noverlay_text_alpha = 80\n\
+             overlay_background_color = 0a0b0c\noverlay_background_alpha = #ff\n",
+        );
+        let got = (
+            o.background,
+            o.overlay_text_color,
+            o.overlay_text_alpha,
+            o.overlay_background_color,
+            o.overlay_background_alpha,
+        );
+        let want = (
+            Background::Checks,
+            Rgb {
+                r: 0x10,
+                g: 0x20,
+                b: 0x30,
+            },
+            0x80,
+            Rgb {
+                r: 0x0a,
+                g: 0x0b,
+                b: 0x0c,
+            },
+            0xff,
+        );
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn text_options_are_kept_verbatim() {
+        let o = options("overlay_text = $imv_current_file\ntitle_text = imv: $(date)\n");
+        assert_eq!(
+            (o.overlay_text.as_str(), o.title_text.as_str()),
+            ("$imv_current_file", "imv: $(date)")
+        );
+    }
+
+    #[test]
+    fn size_options_read_a_leading_integer() {
+        let o = options("width = 800px\nheight = abc\n");
+        assert_eq!((o.width, o.height), (800, 0));
+    }
+
+    #[test]
+    fn initial_pan_reads_two_percentages() {
+        let o = options("initial_pan = 0 100\n");
+        assert_eq!(o.initial_pan, PanFactor { x: 0.0, y: 1.0 });
+    }
+
+    #[test]
+    fn initial_pan_with_one_value_sets_y_to_zero() {
+        let o = options("initial_pan = 25\n");
+        assert_eq!(o.initial_pan, PanFactor { x: 0.25, y: 0.0 });
+    }
+
+    #[test]
+    fn slideshow_duration_reads_a_leading_decimal() {
+        let o = options("slideshow_duration = 2.5s\n");
+        assert_eq!(o.slideshow_duration, 2.5);
+    }
+
+    #[test]
+    fn slideshow_duration_without_number_is_zero() {
+        let o = options("slideshow_duration = 3\nslideshow_duration = fast\n");
+        assert_eq!(o.slideshow_duration, 0.0);
+    }
+
+    #[test]
+    fn overlay_font_splits_name_and_size() {
+        let o = options("overlay_font = DejaVu Sans Mono:14\n");
+        assert_eq!(
+            o.overlay_font,
+            Font {
+                name: "DejaVu Sans Mono".to_owned(),
+                size: 14
+            }
+        );
+    }
+
+    #[test]
+    fn overlay_font_without_size_uses_24() {
+        let o = options("overlay_font = Mono:10\noverlay_font = Sans\n");
+        assert_eq!(
+            o.overlay_font,
+            Font {
+                name: "Sans".to_owned(),
+                size: 24
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_option_is_a_warning() {
+        let config = Config::parse("[options]\nrecursively = true\n");
+        assert_eq!(
+            config.diagnostics,
+            [Diagnostic {
+                line: 2,
+                problem: Problem::UnknownOption("recursively".to_owned()),
+            }]
+        );
+    }
+
+    #[test]
+    fn unknown_option_has_warning_severity() {
+        let config = Config::parse("[options]\nfoo = 1\n");
+        assert_eq!(config.diagnostics[0].severity(), Severity::Warning);
+    }
+
+    #[test]
+    fn invalid_value_is_an_error_and_keeps_the_previous_value() {
+        let config = Config::parse("[options]\nscaling_mode = shrink\n\nscaling_mode = fit\n");
+        let problem = Problem::InvalidValue {
+            option: "scaling_mode".to_owned(),
+            source: ParseError {
+                kind: "scaling mode",
+                value: "fit".to_owned(),
+            },
+        };
+        assert_eq!(
+            (config.options.scaling_mode, config.diagnostics),
+            (ScalingMode::Shrink, vec![Diagnostic { line: 4, problem }])
+        );
+    }
+
+    #[test]
+    fn invalid_value_has_error_severity() {
+        let config = Config::parse("[options]\nbackground = red\n");
+        assert_eq!(config.diagnostics[0].severity(), Severity::Error);
+    }
+
+    #[test]
+    fn entry_outside_known_sections_is_an_error() {
+        let config = Config::parse("q = quit\n[keys]\nw = quit\n");
+        let lines: Vec<_> = config.diagnostics.iter().map(|d| d.line).collect();
+        assert_eq!(
+            (lines, config.diagnostics[1].problem.clone()),
+            (
+                vec![1, 3],
+                Problem::OutsideSection {
+                    section: "keys".to_owned(),
+                    name: "w".to_owned()
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn unclosed_section_header_is_an_error() {
+        let config = Config::parse("[binds\n");
+        assert_eq!(config.diagnostics[0].problem, Problem::UnclosedSection);
+    }
+
+    #[test]
+    fn line_without_separator_is_an_error() {
+        let config = Config::parse("[binds]\nquit\n");
+        assert_eq!(config.diagnostics[0].problem, Problem::MissingSeparator);
+    }
+
+    #[test]
+    fn suppress_default_binds_drops_binds_read_before_it() {
+        let config = Config::parse(
+            "[binds]\nx = close\n[options]\nsuppress_default_binds = true\n[binds]\ny = next\n",
+        );
+        assert_eq!(
+            (config.options.suppress_default_binds, config.binds),
+            (true, pairs(&[("y", "next")]))
+        );
+    }
+
+    #[test]
+    fn false_suppress_default_binds_does_not_undo_true() {
+        let config = Config::parse(
+            "[binds]\nx = close\n[options]\nsuppress_default_binds = true\n\
+             suppress_default_binds = false\n",
+        );
+        assert!(config.options.suppress_default_binds);
     }
 
     #[test]
