@@ -81,8 +81,8 @@ impl Viewport {
         self.scale
     }
 
-    /// Sizes and centers the image as `mode` asks, as imv does when an image
-    /// is shown, the scaling mode changes, or the view is reset.
+    /// Sizes and centers the image as `mode` asks. Called when an image is
+    /// shown, the scaling mode changes, or the view is reset.
     pub fn rescale(&mut self, image: Size, mode: ScalingMode) {
         let fits = self.window.width > image.width && self.window.height > image.height;
         match mode {
@@ -183,7 +183,7 @@ impl Viewport {
         self.locked = true;
     }
 
-    /// The scale as a whole percentage, truncated, as imv exports it in
+    /// The scale as a whole percentage, truncated, as exported in
     /// `$imvr_scale`.
     pub fn scale_percent(&self) -> i32 {
         (self.scale * 100.0) as i32
@@ -217,16 +217,16 @@ impl Viewport {
         }
     }
 
-    /// Clears rotation and mirroring, as imv does on `reset` and when
-    /// switching images.
+    /// Clears rotation and mirroring. Called on `reset` and when switching
+    /// images.
     pub fn reset_transform(&mut self) {
         self.mirrored = false;
         self.rotation = 0.0;
     }
 
-    /// Adapts to a new window size, as imv does on every resize. Unless the
-    /// user has zoomed, panned, centered, or chosen actual size since the last
-    /// fit, the image is refitted with `mode`.
+    /// Adapts to a new window size on every resize. Unless the user has
+    /// zoomed, panned, centered, or chosen actual size since the last fit,
+    /// the image is refitted with `mode`.
     pub fn resize(&mut self, window: Size, image: Option<Size>, mode: ScalingMode) {
         self.window = window;
         if self.locked {

@@ -242,7 +242,7 @@ impl Texture {
 /// Maps window pixels back into the image: where the scaled, rotated, and
 /// mirrored image rectangle covers them, and which texel they show.
 ///
-/// Follows imv's GL transform: the quad spans `floor(size * scale)` pixels
+/// The quad spans `floor(size * scale)` pixels
 /// from the offset and turns about the integer-truncated center of the
 /// scaled image, rotating clockwise first and mirroring second.
 struct Placement {
@@ -686,7 +686,7 @@ pub fn draw(
 }
 
 /// The chequerboard texel under quad point `lx`, `ly`: 8 pixel squares of
-/// imv's light and dark grey, light at the image's top-left corner.
+/// light and dark grey, light at the image's top-left corner.
 fn checker(lx: f64, ly: f64) -> [u8; 4] {
     check_color(lx as u32 / 8 + ly as u32 / 8)
 }

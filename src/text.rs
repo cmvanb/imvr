@@ -27,7 +27,7 @@ impl FromStr for FontSpec {
     type Err = ParseError;
 
     /// Parses `family:size`, such as `Monospace:24`. Without `:size` the
-    /// size is 24 points, as in imv.
+    /// size is 24 points.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (family, size) = match s.split_once(':') {
             Some((family, size)) => {
@@ -146,7 +146,7 @@ pub fn draw_console(canvas: &mut Canvas, font: &Font, input: &str, cursor: usize
     face.draw_line(canvas, x, top, after, white, 255);
 }
 
-/// The block character imv draws as the console cursor.
+/// The block character drawn as the console cursor.
 const CURSOR: char = '\u{2588}';
 
 /// Space below the overlay text, and below the console line, in pixels at
@@ -213,8 +213,8 @@ impl Font {
     }
 }
 
-/// The font file and face index fontconfig picks for `family`, as pango in
-/// imv would, or `None` when `fc-match` is unavailable.
+/// The font file and face index fontconfig picks for `family`, or `None`
+/// when `fc-match` is unavailable.
 fn fontconfig_match(family: &str) -> Option<(PathBuf, u32)> {
     let mut pattern = String::new();
     for c in family.chars() {
