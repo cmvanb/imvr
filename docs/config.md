@@ -1,34 +1,29 @@
 # Config file
 
-imvr reads imv's config file, at imv's paths, with imv's format.
-This page mirrors `src/config.rs`.
+This page describes the config file as `src/config.rs` reads it.
 
 ## Where imvr looks for the config file
 
 imvr uses the first readable path in this list, from
 `find_config_path`:
 
-1. `$imv_config`
-2. `$XDG_CONFIG_HOME/imv/config`
-3. `$HOME/.config/imv/config`
-4. `$HOME/.imv_config`
-5. `$HOME/.imv/config`
-6. `/usr/local/etc/imv_config`
-7. `/etc/imv_config`
+1. `$imvr_config`
+2. `$XDG_CONFIG_HOME/imvr/config`
+3. `$HOME/.config/imvr/config`
+4. `$HOME/.imvr_config`
+5. `$HOME/.imvr/config`
+6. `/usr/local/etc/imvr_config`
+7. `/etc/imvr_config`
 
-An unset variable expands to an empty string, as in imv. With
-`XDG_CONFIG_HOME` unset, the second candidate is `/imv/config`.
+An unset variable expands to an empty string. With `XDG_CONFIG_HOME`
+unset, the second candidate is `/imvr/config`.
 
 If no path is readable, imvr starts with the defaults below.
-imvr reads only one file. It does not merge files.
-
-> [!NOTE]
-> imv ships a default config file at `/etc/imv_config`. If imv is
-> installed, imvr reads that file when you have no config of your own.
+imvr reads only the first file it finds.
 
 ## File format
 
-The file is an ini file in the dialect of the inih library that imv uses.
+The file is an ini file.
 
 - A section starts with a `[name]` line.
 - An entry is `name = value`. The first `=` or `:` separates the name from
@@ -102,8 +97,6 @@ An entry before the first section, or in any other section, is an error.
   nor the console.
 - `width` and `height` are the size imvr asks for. A tiling compositor can
   choose another size.
-- `recursive` is the name imvr and imv read. imv's man page says
-  `recursively`, which is an unknown option.
 
 ### suppress_default_binds
 
@@ -122,10 +115,10 @@ title update and every overlay redraw. An empty value selects the default.
 The default `overlay_text`:
 
 ```text
-[${imv_current_index}/${imv_file_count}] [${imv_width}x${imv_height}] [${imv_scale}%] $imv_current_file [$imv_scaling_mode]
+[${imvr_current_index}/${imvr_file_count}] [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]
 ```
 
-The default `title_text` is `imv - ` followed by the default
+The default `title_text` is `imvr - ` followed by the default
 `overlay_text`.
 
 The expansion rules:
@@ -133,7 +126,7 @@ The expansion rules:
 - Unquoted spaces and tabs separate words. imvr joins the words with one
   space.
 - Single quotes, double quotes, and backslashes work as in a shell.
-- `$name` and `${name}` expand to an `imv_*` variable or to the process
+- `$name` and `${name}` expand to an `imvr_*` variable or to the process
   environment. An unset variable is empty.
 - `$$` expands to the viewer's process id.
 - `$(...)`, backquotes, `~`, arithmetic, and `${name:-default}` forms run
@@ -147,7 +140,7 @@ imvr runs `sh` only for a template that needs it. The default templates
 expand without a shell. A template that fails to parse or to expand shows
 `error expanding text`. A parse failure also logs the reason at startup.
 
-See [Environment variables](environment.md) for the `imv_*` variables.
+See [Environment variables](environment.md) for the `imvr_*` variables.
 
 ## Aliases
 
@@ -205,8 +198,17 @@ These bind problems stop imvr with status 1:
 - `imvr: Invalid key combination '<keys>': <reason>`
 - `imvr: Key combination '<keys>' conflicts with an existing bind`
 
-A `<Shift+n>` bind, with a lowercase letter, is the legacy syntax. imvr
-prints a warning and skips that entry.
+A bind whose keys start with `<Shift+` and a lowercase letter, such as
+`<Shift+n>`, is the legacy syntax. imvr prints this warning, skips the
+entry, and starts:
 
-A config file that exists but cannot be read stops imvr with
-`imvr: unable to open config file: <path>`.
+```text
+imvr: '<Shift+n>' is the legacy bind syntax; <Shift+n> would now be <Shift+N>
+```
+
+A config path that opens but fails to read, such as a directory, stops
+imvr with status 1 and this message:
+
+```text
+imvr: unable to open config file: <path>: <reason>
+```
