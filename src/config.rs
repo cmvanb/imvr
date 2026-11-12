@@ -40,8 +40,7 @@ pub struct Options {
     pub overlay: bool,
     /// Filter used when drawing images larger than actual size.
     pub upscaling_method: Upscaling,
-    /// Load input directories recursively, set by the `recursive` key.
-    /// `recursively` is an unknown option.
+    /// Load input directories recursively.
     pub recursive: bool,
     /// Wrap around after the last image.
     pub loop_input: bool,
