@@ -105,9 +105,237 @@ impl FromStr for KeySequence {
     }
 }
 
+/// A bind that cannot be added because it overlaps an existing one.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("key combination conflicts with existing bind")]
+pub struct BindConflict;
+
+/// What a key press did to the sequence being typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyMatch<'a> {
+    /// No bind starts with the keys typed so far; the input was reset.
+    None,
+    /// The keys typed so far start one or more binds.
+    Partial,
+    /// The keys typed so far complete a bind; run these commands in order.
+    Commands(&'a [String]),
+}
+
+#[derive(Debug, Default)]
+struct Node {
+    key: String,
+    commands: Option<Vec<String>>,
+    children: Vec<Node>,
+}
+
+/// The bind table plus the keys typed so far toward a multi-key bind.
+#[derive(Debug, Default)]
+pub struct Binds {
+    root: Node,
+    input: Vec<String>,
+}
+
+impl Binds {
+    /// An empty table with no binds.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Binds `keys` to `commands`, replacing any commands already bound to
+    /// exactly these keys. `commands` may hold several commands separated
+    /// by `;`, outside quotes and not escaped with `\`.
+    pub fn bind(&mut self, keys: &KeySequence, commands: &str) -> Result<(), BindConflict> {
+        self.unbind(keys);
+        let mut rest = commands;
+        while !rest.is_empty() {
+            let (command, next) = split_command(rest);
+            self.add(keys.keys(), command)?;
+            rest = next;
+        }
+        Ok(())
+    }
+
+    /// Removes the commands bound to exactly `keys`. Longer binds that
+    /// start with `keys` stay bound.
+    pub fn unbind(&mut self, keys: &KeySequence) {
+        let mut node = &mut self.root;
+        for key in keys.keys() {
+            match node.children.iter_mut().find(|c| &c.key == key) {
+                Some(child) => node = child,
+                None => return,
+            }
+        }
+        node.commands = None;
+    }
+
+    fn add(&mut self, keys: &[String], command: &str) -> Result<(), BindConflict> {
+        let mut node = &mut self.root;
+        for (i, key) in keys.iter().enumerate() {
+            let index = match node.children.iter().position(|c| &c.key == key) {
+                Some(index) => index,
+                None => {
+                    node.children.push(Node {
+                        key: key.clone(),
+                        ..Node::default()
+                    });
+                    node.children.len() - 1
+                }
+            };
+            node = &mut node.children[index];
+            let last = i + 1 == keys.len();
+            if last {
+                node.commands
+                    .get_or_insert_with(Vec::new)
+                    .push(command.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    /// Feeds one key description, as from [`describe_key`], to the
+    /// sequence being typed.
+    pub fn handle_key(&mut self, key: &str) -> KeyMatch<'_> {
+        self.input.push(key.to_owned());
+        let mut node = &self.root;
+        for key in &self.input {
+            match node.children.iter().find(|c| &c.key == key) {
+                Some(child) => node = child,
+                None => {
+                    self.input.clear();
+                    return KeyMatch::None;
+                }
+            }
+        }
+        match &node.commands {
+            Some(commands) => {
+                self.input.clear();
+                KeyMatch::Commands(commands)
+            }
+            None => KeyMatch::Partial,
+        }
+    }
+}
+
+/// Splits off the first command at a `;` that is outside quotes and not
+/// escaped, returning it and the text after the `;`.
+fn split_command(s: &str) -> (&str, &str) {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = s.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' if !in_single => in_double = !in_double,
+            '\'' if !in_double => in_single = !in_single,
+            '\\' => {
+                chars.next();
+            }
+            ';' if !in_single && !in_double => return (&s[..i], &s[i + 1..]),
+            _ => {}
+        }
+    }
+    (s, "")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn keys(s: &str) -> KeySequence {
+        s.parse().unwrap()
+    }
+
+    fn binds(table: &[(&str, &str)]) -> Binds {
+        let mut binds = Binds::new();
+        for (k, c) in table {
+            binds.bind(&keys(k), c).unwrap();
+        }
+        binds
+    }
+
+    fn press(binds: &mut Binds, key: &str) -> Option<Vec<String>> {
+        match binds.handle_key(key) {
+            KeyMatch::Commands(c) => Some(c.to_vec()),
+            KeyMatch::Partial | KeyMatch::None => None,
+        }
+    }
+
+    #[test]
+    fn single_key_bind_returns_its_command() {
+        let mut b = binds(&[("q", "quit")]);
+        assert_eq!(press(&mut b, "q"), Some(vec!["quit".to_owned()]));
+    }
+
+    #[test]
+    fn first_key_of_sequence_is_a_partial_match() {
+        let mut b = binds(&[("gg", "goto 0")]);
+        assert_eq!(b.handle_key("g"), KeyMatch::Partial);
+    }
+
+    #[test]
+    fn completed_sequence_returns_its_command() {
+        let mut b = binds(&[("<Ctrl+a>p", "exec echo hi")]);
+        b.handle_key("Ctrl+a");
+        assert_eq!(press(&mut b, "p"), Some(vec!["exec echo hi".to_owned()]));
+    }
+
+    #[test]
+    fn unbound_key_resets_the_sequence() {
+        let mut b = binds(&[("gg", "goto 0")]);
+        b.handle_key("g");
+        b.handle_key("x");
+        assert_eq!(b.handle_key("g"), KeyMatch::Partial);
+    }
+
+    #[test]
+    fn unbound_key_is_no_match() {
+        let mut b = binds(&[("gg", "goto 0")]);
+        assert_eq!(b.handle_key("x"), KeyMatch::None);
+    }
+
+    #[test]
+    fn matched_sequence_starts_a_new_one() {
+        let mut b = binds(&[("gg", "goto 0")]);
+        b.handle_key("g");
+        b.handle_key("g");
+        assert_eq!(b.handle_key("g"), KeyMatch::Partial);
+    }
+
+    #[test]
+    fn bind_splits_commands_on_semicolons() {
+        let mut b = binds(&[("x", "close;next")]);
+        assert_eq!(
+            press(&mut b, "x"),
+            Some(vec!["close".into(), "next".into()])
+        );
+    }
+
+    #[test]
+    fn bind_keeps_quoted_and_escaped_semicolons() {
+        let cmd = r#"exec echo "a;b" 'c;d' e\;f"#;
+        let mut b = binds(&[("x", cmd)]);
+        assert_eq!(press(&mut b, "x"), Some(vec![cmd.to_owned()]));
+    }
+
+    #[test]
+    fn bind_keeps_whitespace_and_empty_commands_between_semicolons() {
+        let mut b = binds(&[("x", "close;; next;")]);
+        assert_eq!(
+            press(&mut b, "x"),
+            Some(vec!["close".into(), "".into(), " next".into()])
+        );
+    }
+
+    #[test]
+    fn rebinding_keys_replaces_their_commands() {
+        let mut b = binds(&[("x", "close"), ("x", "quit")]);
+        assert_eq!(press(&mut b, "x"), Some(vec!["quit".to_owned()]));
+    }
+
+    #[test]
+    fn binding_empty_commands_unbinds_the_keys() {
+        let mut b = binds(&[("x", "close"), ("x", "")]);
+        assert_eq!(b.handle_key("x"), KeyMatch::Partial);
+    }
 
     fn seq(s: &str) -> Vec<String> {
         s.parse::<KeySequence>().unwrap().keys().to_vec()
