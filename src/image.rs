@@ -211,7 +211,7 @@ fn work(shared: &Shared, results: &Sender<Loaded>) {
 /// Reads and decodes the image file at `path`, detecting its format from
 /// its content.
 pub fn decode_file(path: &Path) -> Result<Image, ImageError> {
-    decode(&std::fs::read(path)?, path.parent())
+    decode(&std::fs::read(path)?, Some(path))
 }
 
 /// Decodes an image held in memory, such as data read from stdin.
@@ -219,8 +219,8 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
     decode(bytes, None)
 }
 
-/// `base_dir` resolves files an SVG references by relative path.
-fn decode(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
+/// `path` resolves files an SVG references by relative path.
+fn decode(bytes: &[u8], path: Option<&Path>) -> Result<Image, ImageError> {
     let cursor = || io::Cursor::new(bytes);
     match ::image::guess_format(bytes) {
         Ok(ImageFormat::Gif) => animated(unlimited(GifDecoder::new(cursor())?)?),
@@ -240,15 +240,50 @@ fn decode(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
                 still(decoder)
             }
         }
+        Ok(ImageFormat::Avif) => heif(bytes),
         Ok(format) => {
             let mut reader = ImageReader::with_format(cursor(), format);
             reader.no_limits();
             still(reader.into_decoder()?)
         }
+        Err(_) if is_heif(bytes) => heif(bytes),
         Err(_) if is_jpeg_xl(bytes) => jpeg_xl(bytes),
-        Err(_) if looks_like_svg(bytes) => svg(bytes, base_dir),
+        Err(_) if looks_like_svg(bytes) => svg(bytes, path.and_then(Path::parent)),
         Err(_) => Err(ImageError::Unsupported),
     }
+}
+
+/// HEIF, HEIC, and AVIF share the HEIF container.
+fn is_heif(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && libheif_rs::check_file_type(bytes) == libheif_rs::FileTypeResult::Supported
+}
+
+fn heif(bytes: &[u8]) -> Result<Image, ImageError> {
+    use libheif_rs::{ColorSpace, HeifContext, LibHeif, RgbChroma};
+    let decode_error = |e: libheif_rs::HeifError| ImageError::Decode(Box::new(e));
+    let context = HeifContext::read_from_bytes(bytes).map_err(decode_error)?;
+    let handle = context.primary_image_handle().map_err(decode_error)?;
+    let image = LibHeif::new()
+        .decode(&handle, ColorSpace::Rgb(RgbChroma::Rgba), None)
+        .map_err(decode_error)?;
+    let plane = image
+        .planes()
+        .interleaved
+        .ok_or_else(|| ImageError::Decode("HEIF image has no RGBA plane".into()))?;
+    let row = plane.width as usize * 4;
+    let pixels = plane
+        .data
+        .chunks(plane.stride)
+        .take(plane.height as usize)
+        .flat_map(|line| &line[..row])
+        .copied()
+        .collect();
+    let bitmap = Bitmap::new(plane.width, plane.height, pixels)
+        .map_err(|e| ImageError::Decode(Box::new(e)))?;
+    Image::from_frames(vec![Frame {
+        bitmap,
+        delay: Duration::ZERO,
+    }])
 }
 
 fn is_jpeg_xl(bytes: &[u8]) -> bool {
@@ -443,6 +478,60 @@ mod tests {
         let bitmap = &image.frames()[0].bitmap;
         assert_eq!((bitmap.width(), bitmap.height()), (1, 2));
         assert_eq!(bitmap.pixels(), [RED, BLUE].concat());
+    }
+
+    /// A 64x64 image, red on the left half and blue on the right, encoded
+    /// in a HEIF container with `format`.
+    fn heif_bytes(format: libheif_rs::CompressionFormat) -> Vec<u8> {
+        use libheif_rs::{Channel, ColorSpace, EncoderQuality, HeifContext, LibHeif, RgbChroma};
+        let size = 64;
+        let mut image =
+            libheif_rs::Image::new(size, size, ColorSpace::Rgb(RgbChroma::C444)).unwrap();
+        for channel in [Channel::R, Channel::G, Channel::B] {
+            image.create_plane(channel, size, size, 8).unwrap();
+        }
+        let planes = image.planes_mut();
+        let stride = planes.r.as_ref().unwrap().stride;
+        let (r, g, b) = (
+            planes.r.unwrap().data,
+            planes.g.unwrap().data,
+            planes.b.unwrap().data,
+        );
+        for y in 0..size as usize {
+            for x in 0..size as usize {
+                let left = x < size as usize / 2;
+                r[y * stride + x] = if left { 255 } else { 0 };
+                g[y * stride + x] = 0;
+                b[y * stride + x] = if left { 0 } else { 255 };
+            }
+        }
+        let lib = LibHeif::new();
+        let mut context = HeifContext::new().unwrap();
+        let mut encoder = lib.encoder_for_format(format).unwrap();
+        encoder.set_quality(EncoderQuality::LossLess).unwrap();
+        context.encode_image(&image, &mut encoder, None).unwrap();
+        context.write_to_bytes().unwrap()
+    }
+
+    fn assert_red_left_blue_right(image: &Image) {
+        let bitmap = &image.frames()[0].bitmap;
+        assert_eq!((bitmap.width(), bitmap.height()), (64, 64));
+        let px = |x: usize| &bitmap.pixels()[(32 * 64 + x) * 4..][..4];
+        let near = |p: &[u8], want: [u8; 4]| p.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 24);
+        assert!(near(px(8), RED), "left pixel {:?}", px(8));
+        assert!(near(px(56), BLUE), "right pixel {:?}", px(56));
+    }
+
+    #[test]
+    fn heic_decodes() {
+        let bytes = heif_bytes(libheif_rs::CompressionFormat::Hevc);
+        assert_red_left_blue_right(&decode_bytes(&bytes).unwrap());
+    }
+
+    #[test]
+    fn avif_decodes() {
+        let bytes = heif_bytes(libheif_rs::CompressionFormat::Av1);
+        assert_red_left_blue_right(&decode_bytes(&bytes).unwrap());
     }
 
     fn two_frame_gif() -> Vec<u8> {
