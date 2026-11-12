@@ -61,6 +61,11 @@ These forms are errors:
   being matched.
 - A bind cannot be a prefix of another bind. Adding `g` while `gg` is
   bound, or `gx` while `g` is bound, is a conflict.
+- Removing a bind with an empty command list leaves its keys in the
+  table. After `gg` is removed, adding `g` is still a conflict. Only
+  `suppress_default_binds` frees the keys of a default bind.
+- A removed key still counts as the start of a sequence. After `x =`,
+  pressing `x` makes imvr ignore the next key press.
 
 ## Keys outside the bind table
 
