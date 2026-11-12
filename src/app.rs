@@ -406,6 +406,10 @@ impl App {
                 }
             },
         };
+        let kind = match self.pending {
+            Some((_, LoadKind::New)) => LoadKind::New,
+            _ => kind,
+        };
         self.pending = Some((self.loader.request(source), kind));
     }
 
