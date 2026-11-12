@@ -32,7 +32,10 @@ impl<K: Copy + Eq> KeyRepeat<K> {
         Self { rate, held: None }
     }
 
-    pub fn press(&mut self, key: K, _repeats: bool, now: Instant) {
+    pub fn press(&mut self, key: K, repeats: bool, now: Instant) {
+        if !repeats {
+            return;
+        }
         if let RepeatRate::Enabled { delay, .. } = self.rate {
             self.held = Some(Held {
                 key,
@@ -114,5 +117,22 @@ mod tests {
         r.press(36, true, t0);
         r.leave();
         assert_eq!(r.poll(t0 + Duration::from_secs(60)), None);
+    }
+
+    #[test]
+    fn key_the_keymap_marks_non_repeating_never_repeats() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(50, false, t0);
+        assert_eq!(r.poll(t0 + DELAY), None);
+    }
+
+    #[test]
+    fn pressing_non_repeating_key_keeps_held_key_repeating() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        r.press(50, false, t0);
+        assert_eq!(r.poll(t0 + DELAY), Some(36));
     }
 }
