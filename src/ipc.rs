@@ -10,6 +10,10 @@ use std::{fs, thread};
 
 use calloop::channel::{self, Channel, Sender};
 
+/// The longest command in bytes that [`send`] accepts, the limit of
+/// imv-msg's 4096 byte buffer.
+pub const MAX_COMMAND_LEN: usize = 4094;
+
 /// Errors from binding the IPC socket or sending a command to it.
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
@@ -25,6 +29,10 @@ pub enum IpcError {
     /// No server accepted the connection at `path`.
     #[error("Failed to connect: {source}")]
     Connect { path: PathBuf, source: io::Error },
+    /// The command exceeds [`MAX_COMMAND_LEN`] bytes.
+    // imv-msg's message, which counts its buffer size, not the command.
+    #[error("Command cannot be longer than 4096")]
+    CommandTooLong { len: usize },
     /// The command could not be written to the socket.
     #[error("Failed to write: {0}")]
     Write(io::Error),
@@ -138,6 +146,9 @@ fn read_commands(stream: UnixStream, sender: &Sender<String>) {
 /// Sends `command` to the server listening at `path`, terminated by a
 /// newline as imv-msg does.
 pub fn send(path: &Path, command: &str) -> Result<(), IpcError> {
+    if command.len() > MAX_COMMAND_LEN {
+        return Err(IpcError::CommandTooLong { len: command.len() });
+    }
     let mut stream = UnixStream::connect(path).map_err(|source| IpcError::Connect {
         path: path.to_path_buf(),
         source,
@@ -285,6 +296,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let err = send(&dir.path().join("imv-1.sock"), "next").unwrap_err();
         assert!(matches!(err, IpcError::Connect { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn send_accepts_command_of_imv_msg_maximum_length() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        let command = "x".repeat(4094);
+        send(&path, &command).unwrap();
+        assert_eq!(recv(&channel), command);
+    }
+
+    #[test]
+    fn send_rejects_command_longer_than_imv_msg_allows() {
+        let (_dir, path, _server, _channel) = bind_in_tempdir();
+        let err = send(&path, &"x".repeat(4095)).unwrap_err();
+        assert!(
+            matches!(err, IpcError::CommandTooLong { len: 4095 }),
+            "{err:?}"
+        );
     }
 
     #[test]
