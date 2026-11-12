@@ -110,6 +110,42 @@ pub enum Command {
     /// Select an image by zero-based index; negative counts from the end,
     /// so -1 is the last image. Out-of-range indexes clamp to the ends.
     Goto(i64),
+    /// Pan the view by these amounts in pixels.
+    Pan { x: i32, y: i32 },
+    /// Change the zoom.
+    Zoom(Zoom),
+    /// Rotate the image clockwise.
+    Rotate(Rotate),
+    /// Mirror the image across an axis.
+    Flip(Axis),
+}
+
+/// How `zoom` changes the scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Zoom {
+    /// Show the image at 100%.
+    Actual,
+    /// Multiply the current scale by this factor, keeping the window center
+    /// fixed. `zoom N` is 1.04^N and `zoom N%` is N/100.
+    By(f64),
+}
+
+/// How `rotate` changes the rotation, in degrees clockwise.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rotate {
+    /// Set the rotation to this angle.
+    To(f64),
+    /// Add this angle to the rotation.
+    By(f64),
+}
+
+/// The axis `flip` mirrors across, named as imv names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// Mirror left to right.
+    Horizontal,
+    /// Mirror top to bottom.
+    Vertical,
 }
 
 impl FromStr for Command {
@@ -130,6 +166,40 @@ impl FromStr for Command {
                 }
                 _ => return Err(CommandError::Usage("goto <index>")),
             },
+            "pan" => {
+                const USAGE: &str = "pan <x> <y>";
+                match args[..] {
+                    [x, y] => Self::Pan {
+                        x: number(x, USAGE)?,
+                        y: number(y, USAGE)?,
+                    },
+                    _ => return Err(CommandError::Usage(USAGE)),
+                }
+            }
+            "zoom" => {
+                const USAGE: &str = "zoom <amount|actual>";
+                Self::Zoom(match args[..] {
+                    ["actual"] => Zoom::Actual,
+                    [amount] => match amount.strip_suffix('%') {
+                        Some(percent) => Zoom::By(number::<i64>(percent, USAGE)? as f64 / 100.0),
+                        None => Zoom::By(1.04f64.powi(number(amount, USAGE)?)),
+                    },
+                    _ => return Err(CommandError::Usage(USAGE)),
+                })
+            }
+            "rotate" => {
+                const USAGE: &str = "rotate <to|by> <angle>";
+                Self::Rotate(match args[..] {
+                    ["to", angle] => Rotate::To(number(angle, USAGE)?),
+                    ["by", angle] => Rotate::By(number(angle, USAGE)?),
+                    _ => return Err(CommandError::Usage(USAGE)),
+                })
+            }
+            "flip" => Self::Flip(match args[..] {
+                ["horizontal"] => Axis::Horizontal,
+                ["vertical"] => Axis::Vertical,
+                _ => return Err(CommandError::Usage("flip <horizontal|vertical>")),
+            }),
             "quit" => Self::Quit,
             "fullscreen" => Self::Fullscreen,
             "overlay" => Self::Overlay,
@@ -284,6 +354,90 @@ mod tests {
         let errors: Vec<_> = ["goto", "goto 1 2"].iter().map(|c| parse(c)).collect();
         let usage = Err(CommandError::Usage("goto <index>"));
         assert_eq!(errors, [usage.clone(), usage]);
+    }
+
+    #[test]
+    fn pan_takes_two_integer_amounts() {
+        assert_eq!(parse("pan -50 20").unwrap(), Command::Pan { x: -50, y: 20 });
+    }
+
+    #[test]
+    fn pan_requires_both_amounts() {
+        assert_eq!(parse("pan 5"), Err(CommandError::Usage("pan <x> <y>")));
+    }
+
+    #[test]
+    fn zoom_actual_resets_to_actual_size() {
+        assert_eq!(parse("zoom actual").unwrap(), Command::Zoom(Zoom::Actual));
+    }
+
+    #[test]
+    fn zoom_amount_scales_by_four_percent_steps() {
+        assert_eq!(
+            parse("zoom -2").unwrap(),
+            Command::Zoom(Zoom::By(1.04f64.powi(-2)))
+        );
+    }
+
+    #[test]
+    fn zoom_percentage_scales_by_that_fraction() {
+        assert_eq!(parse("zoom 50%").unwrap(), Command::Zoom(Zoom::By(0.5)));
+    }
+
+    #[test]
+    fn zoom_requires_one_amount() {
+        let errors: Vec<_> = ["zoom", "zoom big", "zoom 5%%"]
+            .iter()
+            .map(|c| parse(c))
+            .collect();
+        let usage = Err(CommandError::Usage("zoom <amount|actual>"));
+        assert_eq!(errors, [usage.clone(), usage.clone(), usage]);
+    }
+
+    #[test]
+    fn rotate_takes_to_or_by_and_degrees() {
+        let parsed: Vec<Command> = ["rotate to 90", "rotate by -22.5"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Rotate(Rotate::To(90.0)),
+                Command::Rotate(Rotate::By(-22.5))
+            ]
+        );
+    }
+
+    #[test]
+    fn rotate_rejects_unknown_mode() {
+        assert_eq!(
+            parse("rotate 90"),
+            Err(CommandError::Usage("rotate <to|by> <angle>"))
+        );
+    }
+
+    #[test]
+    fn flip_takes_an_axis() {
+        let parsed: Vec<Command> = ["flip horizontal", "flip vertical"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Flip(Axis::Horizontal),
+                Command::Flip(Axis::Vertical)
+            ]
+        );
+    }
+
+    #[test]
+    fn flip_rejects_missing_axis() {
+        assert_eq!(
+            parse("flip"),
+            Err(CommandError::Usage("flip <horizontal|vertical>"))
+        );
     }
 
     #[test]
