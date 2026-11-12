@@ -98,23 +98,46 @@ impl<'a> Canvas<'a> {
             .map(move |row| &mut row[..row_len])
             .enumerate()
     }
+
+    /// Bands of up to `rows` rows as `(first y, rows)` in parallel, without
+    /// the stride padding.
+    fn bands_mut(&mut self, rows: usize) -> impl ParallelIterator<Item = (usize, Vec<&mut [u8]>)> {
+        let row_len = self.width as usize * 4;
+        let height = self.height as usize;
+        let stride = self.stride;
+        self.data
+            .par_chunks_mut(stride * rows)
+            .enumerate()
+            .map(move |(i, band)| {
+                let y = i * rows;
+                let rows = band
+                    .chunks_mut(stride)
+                    .take(rows.min(height.saturating_sub(y)))
+                    .map(|row| &mut row[..row_len])
+                    .collect();
+                (y, rows)
+            })
+    }
 }
 
 /// A decoded image prepared for drawing at any scale: premultiplied texels
-/// plus a mip pyramid for smooth downscaling.
+/// plus a mip pyramid for smooth downscaling, about 1.33 times the bitmap's
+/// memory. Build it once per image or frame and reuse it across redraws.
 pub struct Texture {
     levels: Vec<Level>,
 }
 
+/// One mip level. Texels are premultiplied and packed as `u32` with bytes
+/// B, G, R, A from low to high, the canvas byte order.
 struct Level {
     width: usize,
     height: usize,
-    texels: Vec<[u8; 4]>,
+    texels: Vec<u32>,
 }
 
 impl Level {
-    fn texel(&self, x: usize, y: usize) -> [f32; 4] {
-        self.texels[y * self.width + x].map(f32::from)
+    fn texel(&self, x: usize, y: usize) -> u64 {
+        widen(self.texels[y * self.width + x])
     }
 
     /// The next mip level, each texel the average of a 2x2 block, or `None`
@@ -125,7 +148,7 @@ impl Level {
         }
         let width = (self.width / 2).max(1);
         let height = (self.height / 2).max(1);
-        let mut texels = vec![[0u8; 4]; width * height];
+        let mut texels = vec![0u32; width * height];
         texels
             .par_chunks_mut(width)
             .enumerate()
@@ -135,12 +158,11 @@ impl Level {
                 for (x, out) in row.iter_mut().enumerate() {
                     let x0 = (2 * x).min(self.width - 1);
                     let x1 = (2 * x + 1).min(self.width - 1);
-                    let block = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
-                        .map(|(x, y)| self.texels[y * self.width + x]);
-                    *out = std::array::from_fn(|i| {
-                        let sum: u32 = block.iter().map(|t| u32::from(t[i])).sum();
-                        ((sum + 2) / 4) as u8
-                    });
+                    let sum: u64 = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+                        .iter()
+                        .map(|&(x, y)| self.texel(x, y))
+                        .sum();
+                    *out = narrow(((sum + LANE_ROUND_QUARTER) >> 2) & LANE_MASK);
                 }
             });
         Some(Self {
@@ -159,8 +181,8 @@ impl Texture {
             .par_chunks_exact(4)
             .map(|p| {
                 let a = u32::from(p[3]);
-                let mul = |c: u8| ((u32::from(c) * a + 127) / 255) as u8;
-                [mul(p[0]), mul(p[1]), mul(p[2]), p[3]]
+                let mul = |c: u8| (u32::from(c) * a + 127) / 255;
+                mul(p[2]) | mul(p[1]) << 8 | mul(p[0]) << 16 | a << 24
             })
             .collect();
         let base = Level {
@@ -287,102 +309,304 @@ fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
     }
 }
 
-/// How texels are fetched for one frame, chosen from the mip level of detail.
-enum Sampler<'a> {
-    Nearest(&'a Level),
-    Bilinear(&'a Level),
-    /// Blends bilinear samples from two mip levels by `t`.
-    Trilinear {
-        fine: MipLevel<'a>,
-        coarse: MipLevel<'a>,
-        t: f32,
-    },
+// Pixels in flight are "wide": four 16-bit lanes holding B, R, G, A from
+// low to high, so that one u64 multiply weights all channels at once.
+const LANE_MASK: u64 = 0x00ff_00ff_00ff_00ff;
+const LANE_ROUND: u64 = 0x0080_0080_0080_0080;
+const LANE_ROUND_QUARTER: u64 = 0x0002_0002_0002_0002;
+
+fn widen(p: u32) -> u64 {
+    let p = u64::from(p);
+    (p & 0x00ff_00ff) | ((p >> 8) & 0x00ff_00ff) << 32
 }
 
-/// A mip level with the factors that convert base-level texel coordinates
-/// into its own.
+fn narrow(w: u64) -> u32 {
+    ((w & 0x00ff_00ff) | ((w >> 32) & 0x00ff_00ff) << 8) as u32
+}
+
+/// Mixes wide pixels `a` and `b`, taking `w`/256 of `b`.
+fn lerp(a: u64, b: u64, w: u64) -> u64 {
+    ((a * (256 - w) + b * w + LANE_ROUND) >> 8) & LANE_MASK
+}
+
+/// The weight of `frac` in 1/256ths.
+fn weight(frac: f64) -> u64 {
+    // Casting through i64 maps to one instruction; f64 to u64 does not.
+    (frac * 256.0 + 0.5) as i64 as u64
+}
+
+/// A texture axis: `U` runs along image rows, `V` down image columns.
 #[derive(Clone, Copy)]
-struct MipLevel<'a> {
-    level: &'a Level,
-    scale_x: f64,
-    scale_y: f64,
+enum Axis {
+    U,
+    V,
 }
 
-impl MipLevel<'_> {
-    fn sample(&self, u: f64, v: f64) -> [f32; 4] {
-        sample_bilinear(self.level, u * self.scale_x, v * self.scale_y)
-    }
+/// The texels one coordinate reads along one axis: up to two mip levels,
+/// each two neighbours and the weight of the second.
+type Taps = [Tap; 2];
+
+#[derive(Clone, Copy, Default)]
+struct Tap {
+    first: usize,
+    second: usize,
+    weight: u64,
 }
 
-impl<'a> Sampler<'a> {
-    fn new(texture: &'a Texture, texels_per_pixel: f64, upscaling: Upscaling) -> Self {
-        let lod = texels_per_pixel.log2();
-        let base = &texture.levels[0];
-        if lod <= 0.0 {
-            return match upscaling {
-                Upscaling::Linear => Self::Bilinear(base),
-                Upscaling::NearestNeighbour => Self::Nearest(base),
-            };
-        }
-        let last = texture.levels.len() - 1;
-        let index = (lod.floor() as usize).min(last);
-        let level = |i: usize| {
-            let level = &texture.levels[i];
-            MipLevel {
-                level,
-                scale_x: level.width as f64 / base.width as f64,
-                scale_y: level.height as f64 / base.height as f64,
-            }
+/// A texture filter, split into a per-axis tap lookup and a fetch so that
+/// axis-aligned frames compute taps once per row and column.
+trait Filter: Sync {
+    /// Taps for base-level texel coordinate `t` along `axis`.
+    fn taps(&self, t: f64, axis: Axis) -> Taps;
+    /// The wide pixel at the crossing of `u` and `v`.
+    fn fetch(&self, u: &Taps, v: &Taps) -> u64;
+}
+
+struct Nearest<'a>(&'a Level);
+
+impl Filter for Nearest<'_> {
+    fn taps(&self, t: f64, axis: Axis) -> Taps {
+        let len = match axis {
+            Axis::U => self.0.width,
+            Axis::V => self.0.height,
         };
-        Self::Trilinear {
-            fine: level(index),
-            coarse: level((index + 1).min(last)),
-            t: (lod - lod.floor()).min(1.0) as f32,
+        let first = (t as i64).clamp(0, len as i64 - 1) as usize;
+        [
+            Tap {
+                first,
+                ..Tap::default()
+            },
+            Tap::default(),
+        ]
+    }
+
+    fn fetch(&self, u: &Taps, v: &Taps) -> u64 {
+        self.0.texel(u[0].first, v[0].first)
+    }
+}
+
+/// Bilinear filtering of one mip level, with the factors that convert
+/// base-level texel coordinates into its own.
+struct Bilinear<'a> {
+    level: &'a Level,
+    scale_u: f64,
+    scale_v: f64,
+}
+
+impl<'a> Bilinear<'a> {
+    fn new(texture: &'a Texture, index: usize) -> Self {
+        let base = &texture.levels[0];
+        let level = &texture.levels[index];
+        Self {
+            level,
+            scale_u: level.width as f64 / base.width as f64,
+            scale_v: level.height as f64 / base.height as f64,
         }
     }
 
-    fn sample(&self, u: f64, v: f64) -> [f32; 4] {
-        match *self {
-            Self::Nearest(level) => sample_nearest(level, u, v),
-            Self::Bilinear(level) => sample_bilinear(level, u, v),
-            Self::Trilinear { fine, coarse, t } => lerp(fine.sample(u, v), coarse.sample(u, v), t),
+    fn tap(&self, t: f64, axis: Axis) -> Tap {
+        match axis {
+            Axis::U => tap(t * self.scale_u - 0.5, self.level.width),
+            Axis::V => tap(t * self.scale_v - 0.5, self.level.height),
         }
+    }
+
+    fn fetch_one(&self, u: Tap, v: Tap) -> u64 {
+        let level = self.level;
+        let top = lerp(
+            level.texel(u.first, v.first),
+            level.texel(u.second, v.first),
+            u.weight,
+        );
+        let bottom = lerp(
+            level.texel(u.first, v.second),
+            level.texel(u.second, v.second),
+            u.weight,
+        );
+        lerp(top, bottom, v.weight)
     }
 }
 
-fn lerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+impl Filter for Bilinear<'_> {
+    fn taps(&self, t: f64, axis: Axis) -> Taps {
+        [self.tap(t, axis), Tap::default()]
+    }
+
+    fn fetch(&self, u: &Taps, v: &Taps) -> u64 {
+        self.fetch_one(u[0], v[0])
+    }
 }
 
-fn sample_nearest(level: &Level, u: f64, v: f64) -> [f32; 4] {
-    let x = (u.floor().max(0.0) as usize).min(level.width - 1);
-    let y = (v.floor().max(0.0) as usize).min(level.height - 1);
-    level.texel(x, y)
+/// Blends bilinear samples from two adjacent mip levels.
+struct Trilinear<'a> {
+    fine: Bilinear<'a>,
+    coarse: Bilinear<'a>,
+    weight: u64,
 }
 
-fn sample_bilinear(level: &Level, u: f64, v: f64) -> [f32; 4] {
-    let (x0, x1, fx) = taps(u - 0.5, level.width);
-    let (y0, y1, fy) = taps(v - 0.5, level.height);
-    let top = lerp(level.texel(x0, y0), level.texel(x1, y0), fx);
-    let bottom = lerp(level.texel(x0, y1), level.texel(x1, y1), fx);
-    lerp(top, bottom, fy)
+impl Filter for Trilinear<'_> {
+    fn taps(&self, t: f64, axis: Axis) -> Taps {
+        [self.fine.tap(t, axis), self.coarse.tap(t, axis)]
+    }
+
+    fn fetch(&self, u: &Taps, v: &Taps) -> u64 {
+        let fine = self.fine.fetch_one(u[0], v[0]);
+        let coarse = self.coarse.fetch_one(u[1], v[1]);
+        lerp(fine, coarse, self.weight)
+    }
 }
 
 /// The two texel indices around `t`, clamped to the edge, and the weight of
 /// the second.
-fn taps(t: f64, len: usize) -> (usize, usize, f32) {
-    let floor = t.floor();
-    let frac = (t - floor) as f32;
-    let last = len as f64 - 1.0;
-    let first = floor.clamp(0.0, last) as usize;
-    let second = (floor + 1.0).clamp(0.0, last) as usize;
-    (first, second, frac)
+fn tap(t: f64, len: usize) -> Tap {
+    // One float-to-int conversion yields both the floor and the weight in
+    // 1/256ths; `floor` itself is a libm call on baseline x86-64.
+    let fixed = (t * 256.0 + 0.5) as i64;
+    let floor = fixed >> 8;
+    let last = len as i64 - 1;
+    Tap {
+        first: floor.max(0).min(last) as usize,
+        second: (floor + 1).max(0).min(last) as usize,
+        weight: (fixed & 0xff) as u64,
+    }
 }
 
-fn blend(dst: &mut [u8], src: [f32; 4]) {
-    let keep = 1.0 - src[3] / 255.0;
-    for (d, s) in dst[..3].iter_mut().zip([src[2], src[1], src[0]]) {
-        *d = (s + *d as f32 * keep + 0.5) as u8;
+/// Composites premultiplied wide pixel `src` over the canvas pixel `dst`.
+fn blend(dst: &mut [u8], src: u64) {
+    let alpha = src >> 48;
+    let out = match alpha {
+        255 => src,
+        0 if src == 0 => return,
+        _ => {
+            let d = widen(u32::from_le_bytes([dst[0], dst[1], dst[2], 0]));
+            let x = d * (255 - alpha) + LANE_ROUND;
+            src + (((x + ((x >> 8) & LANE_MASK)) >> 8) & LANE_MASK)
+        }
+    };
+    let [b, g, r, _] = narrow(out).to_le_bytes();
+    dst.copy_from_slice(&[b, g, r, 255]);
+}
+
+const TILE: usize = 32;
+
+/// Draws an arbitrarily rotated image, computing taps per pixel.
+fn draw_rotated(canvas: &mut Canvas, placement: &Placement, checks: bool, filter: &impl Filter) {
+    let (su, sv) = placement.texels_per_pixel;
+    let width = canvas.width as usize;
+    let (dlx, dly) = placement.dx;
+    // Walking a rotated image row by row strides across texture rows, so
+    // work in tiles to keep the texels each one reads in cache.
+    canvas.bands_mut(TILE).for_each(|(y0, mut rows)| {
+        let spans: Vec<_> = (0..rows.len())
+            .map(|i| placement.span(y0 + i, width))
+            .collect();
+        for tile_x in (0..width).step_by(TILE) {
+            for (i, row) in rows.iter_mut().enumerate() {
+                let span = &spans[i];
+                let start = span.start.max(tile_x);
+                let end = span.end.min(tile_x + TILE);
+                if start >= end {
+                    continue;
+                }
+                let (mut lx, mut ly) = placement.local(start as f64 + 0.5, (y0 + i) as f64 + 0.5);
+                for px in row[start * 4..end * 4].chunks_exact_mut(4) {
+                    if placement.covers((lx, ly)) {
+                        if checks {
+                            px.copy_from_slice(&checker(lx, ly));
+                        }
+                        let u = filter.taps(lx * su, Axis::U);
+                        let v = filter.taps(ly * sv, Axis::V);
+                        blend(px, filter.fetch(&u, &v));
+                    }
+                    lx += dlx;
+                    ly += dly;
+                }
+            }
+        }
+    });
+}
+
+/// Taps and chequerboard parity for each window column or row of an
+/// axis-aligned frame, and the covered range of them.
+struct Lookup {
+    covered: std::ops::Range<usize>,
+    entries: Vec<(Taps, u32)>,
+}
+
+impl Lookup {
+    /// Window positions `0..count` map to quad coordinate `start + step *
+    /// (i + 0.5)` along `axis`.
+    fn new(
+        filter: &impl Filter,
+        placement: &Placement,
+        axis: Axis,
+        (start, step): (f64, f64),
+        count: usize,
+    ) -> Self {
+        let (len, texels_per_pixel) = match axis {
+            Axis::U => (placement.quad_width, placement.texels_per_pixel.0),
+            Axis::V => (placement.quad_height, placement.texels_per_pixel.1),
+        };
+        let local = |i: usize| start + step * (i as f64 + 0.5);
+        let inside = |i: usize| (0.0..len).contains(&local(i));
+        let first = (0..count).position(inside).unwrap_or(count);
+        let end = first + (first..count).take_while(|&i| inside(i)).count();
+        let entries = (0..count)
+            .map(|i| {
+                let l = local(i);
+                (filter.taps(l * texels_per_pixel, axis), l as u32 / 8)
+            })
+            .collect();
+        Self {
+            covered: first..end,
+            entries,
+        }
+    }
+}
+
+/// Draws an image turned by a multiple of 90 degrees, where each texture
+/// axis follows one window axis, with taps looked up per row and column.
+fn draw_aligned(canvas: &mut Canvas, placement: &Placement, checks: bool, filter: &impl Filter) {
+    let (width, height) = (canvas.width as usize, canvas.height as usize);
+    let (ox, oy) = placement.origin;
+    let (dx, dy) = (placement.dx, placement.dy);
+    // With a quarter turn, window x walks the image's V axis.
+    let x_is_u = dx.1 == 0.0;
+    let (col_axis, row_axis, col_line, row_line) = if x_is_u {
+        (Axis::U, Axis::V, (ox, dx.0), (oy, dy.1))
+    } else {
+        (Axis::V, Axis::U, (oy, dx.1), (ox, dy.0))
+    };
+    let cols = Lookup::new(filter, placement, col_axis, col_line, width);
+    let rows = Lookup::new(filter, placement, row_axis, row_line, height);
+    canvas.rows_mut().for_each(|(y, row)| {
+        if !rows.covered.contains(&y) {
+            return;
+        }
+        let (row_taps, row_check) = &rows.entries[y];
+        let span = cols.covered.clone();
+        let pixels = row[span.start * 4..span.end * 4].chunks_exact_mut(4);
+        for (px, (col_taps, col_check)) in pixels.zip(&cols.entries[span]) {
+            if checks {
+                px.copy_from_slice(&check_color(row_check + col_check));
+            }
+            let color = if x_is_u {
+                filter.fetch(col_taps, row_taps)
+            } else {
+                filter.fetch(row_taps, col_taps)
+            };
+            blend(px, color);
+        }
+    });
+}
+
+fn draw_image(canvas: &mut Canvas, placement: &Placement, checks: bool, filter: &impl Filter) {
+    let (dx, dy) = (placement.dx, placement.dy);
+    let aligned = (dx.1 == 0.0 && dy.0 == 0.0) || (dx.0 == 0.0 && dy.1 == 0.0);
+    if aligned {
+        draw_aligned(canvas, placement, checks, filter);
+    } else {
+        draw_rotated(canvas, placement, checks, filter);
     }
 }
 
@@ -405,32 +629,37 @@ pub fn draw(
     let Some(placement) = Placement::new(view, texture.size()) else {
         return;
     };
-    let (su, sv) = placement.texels_per_pixel;
-    let sampler = Sampler::new(texture, su.max(sv), upscaling);
     let checks = background == Background::Checks;
-    let width = canvas.width as usize;
-    canvas.rows_mut().for_each(|(y, row)| {
-        let py = y as f64 + 0.5;
-        for x in placement.span(y, width) {
-            let local = placement.local(x as f64 + 0.5, py);
-            if !placement.covers(local) {
-                continue;
-            }
-            let (lx, ly) = local;
-            let px = &mut row[x * 4..x * 4 + 4];
-            if checks {
-                px.copy_from_slice(&checker(lx, ly));
-            }
-            blend(px, sampler.sample(lx * su, ly * sv));
+    let (su, sv) = placement.texels_per_pixel;
+    let lod = su.max(sv).log2();
+    let base = &texture.levels[0];
+    if lod <= 0.0 {
+        match upscaling {
+            Upscaling::Linear => draw_image(canvas, &placement, checks, &Bilinear::new(texture, 0)),
+            Upscaling::NearestNeighbour => draw_image(canvas, &placement, checks, &Nearest(base)),
         }
-    });
+        return;
+    }
+    let last = texture.levels.len() - 1;
+    let index = (lod as usize).min(last);
+    let sampler = Trilinear {
+        fine: Bilinear::new(texture, index),
+        coarse: Bilinear::new(texture, (index + 1).min(last)),
+        weight: weight((lod - lod.trunc()).min(1.0)),
+    };
+    draw_image(canvas, &placement, checks, &sampler);
 }
 
 /// The chequerboard texel under quad point `lx`, `ly`: 8 pixel squares of
 /// imv's light and dark grey, light at the image's top-left corner.
 fn checker(lx: f64, ly: f64) -> [u8; 4] {
-    let odd = ((lx as u32 / 8) + (ly as u32 / 8)) % 2 == 1;
-    let v = if odd { 0x80 } else { 0xcc };
+    check_color(lx as u32 / 8 + ly as u32 / 8)
+}
+
+/// The chequerboard color of square `index`, counted in squares from the
+/// image's top-left corner along both axes.
+fn check_color(index: u32) -> [u8; 4] {
+    let v = if index % 2 == 1 { 0x80 } else { 0xcc };
     [v, v, v, 255]
 }
 
