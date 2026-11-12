@@ -1,4 +1,4 @@
-//! Expansion of title and overlay text with imv environment variables.
+//! Expansion of title and overlay text with the viewer's environment variables.
 
 use std::process::Stdio;
 
@@ -6,15 +6,15 @@ use thiserror::Error;
 
 use crate::types::ScalingMode;
 
-/// imv's default window title template.
+/// The default window title template.
 pub const DEFAULT_TITLE_TEXT: &str = "imvr - [${imvr_current_index}/${imvr_file_count}] \
      [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]";
 
-/// imv's default overlay template.
+/// The default overlay template.
 pub const DEFAULT_OVERLAY_TEXT: &str = "[${imvr_current_index}/${imvr_file_count}] \
      [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]";
 
-/// The text imv shows in place of a template that fails to expand.
+/// The text shown in place of a template that fails to expand.
 pub const EXPAND_ERROR_TEXT: &str = "error expanding text";
 
 /// A title or overlay template, parsed once and expanded on every redraw.
@@ -24,7 +24,7 @@ pub struct Template {
 }
 
 impl Template {
-    /// Parses `text` with the shell word rules imv's wordexp applies.
+    /// Parses `text` with shell word rules.
     pub fn parse(text: &str) -> Result<Self, ExpandError> {
         Ok(Self {
             words: scan(text, Mode::Text)?,
@@ -38,7 +38,7 @@ impl Template {
     }
 
     /// Expands the template with `snapshot` and the process environment,
-    /// joining the resulting words with single spaces as imv does.
+    /// joining the resulting words with single spaces.
     pub fn expand(&self, snapshot: &Snapshot) -> Result<String, ExpandError> {
         if self.needs_shell() {
             let script = format!(
@@ -56,9 +56,9 @@ impl Template {
     }
 }
 
-/// How blanks split words: imv expands text with an empty `IFS`, which
-/// makes glibc's wordexp keep everything after an unquoted glob character
-/// in one word, blanks included.
+/// How blanks split words: title and overlay text expand with an empty
+/// `IFS`, which keeps everything after an unquoted glob character in one
+/// word, blanks included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Text,
@@ -170,8 +170,8 @@ fn render(words: &[Word], snapshot: &Snapshot) -> String {
     script
 }
 
-/// Runs `script` with `sh -c` as wordexp runs command substitutions:
-/// imv's variables in the environment, stdin and stderr closed off.
+/// Runs `script` with `sh -c`, the viewer's variables in the environment,
+/// stdin and stderr closed off.
 fn run_shell(script: &str, snapshot: &Snapshot) -> Result<String, ExpandError> {
     let output = std::process::Command::new("sh")
         .arg("-c")
@@ -428,7 +428,7 @@ fn scan(text: &str, mode: Mode) -> Result<Vec<Word>, ExpandError> {
     Ok(words)
 }
 
-/// Expands `text` into words as imv's `open` does with wordexp: blanks and
+/// Expands `text` into words, as `open` does with its arguments: blanks and
 /// unquoted expansions split words, and globs match files.
 pub fn expand_words(text: &str, snapshot: &Snapshot) -> Result<Vec<String>, ExpandError> {
     let words = scan(text, Mode::Words)?;
@@ -450,7 +450,7 @@ pub fn expand_words(text: &str, snapshot: &Snapshot) -> Result<Vec<String>, Expa
     Ok(output.split_terminator('\0').map(str::to_owned).collect())
 }
 
-/// A template that cannot be expanded. imv shows [`EXPAND_ERROR_TEXT`].
+/// A template that cannot be expanded. The viewer shows [`EXPAND_ERROR_TEXT`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ExpandError {
     /// An unquoted character the shell would treat as an operator.
@@ -464,7 +464,7 @@ pub enum ExpandError {
     Shell(String),
 }
 
-/// The viewer state imv exports as `$imvr_*` variables.
+/// The viewer state exported as `$imvr_*` variables.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Snapshot<'a> {
     /// Process id of this viewer.
@@ -503,8 +503,8 @@ impl Snapshot<'_> {
         std::env::var(name).unwrap_or_default()
     }
 
-    /// Every `imvr_*` variable with its value formatted as imv formats it,
-    /// ready for [`std::process::Command::envs`].
+    /// Every `imvr_*` variable with its value formatted for export, ready
+    /// for [`std::process::Command::envs`].
     pub fn vars(&self) -> [(&'static str, String); 11] {
         let index = if self.file_count == 0 {
             0
