@@ -5,7 +5,7 @@ This page mirrors `src/keys.rs` and the key handling in `App::on_key` in
 
 ## Key names
 
-imvr names each key press the way imv does, in `describe_key`:
+`describe_key` names each key press:
 
 1. The modifier prefixes, in this order: `Ctrl+`, `Meta+`, `Shift+`.
    `Meta` is the Alt key.
@@ -48,7 +48,7 @@ These forms are errors:
 | empty | `no keys given` |
 | `<` without `>` | `unclosed '<' in keys: '<keys>'` |
 | `<>` | `empty '<>' in keys: '<keys>'` |
-| `<Shift+` and a lowercase letter, as `<Shift+n>` | the legacy syntax. imvr warns and skips the bind. |
+| keys that start with `<Shift+` and a lowercase letter, as `<Shift+n>` | `'<keys>' is the legacy bind syntax; <Shift+n> would now be <Shift+N>`. imvr warns and skips the bind. |
 
 ## Matching
 
@@ -96,19 +96,17 @@ until imvr exits.
 | Drag with the left button | Pan the image. |
 | Scroll | Zoom around the pointer. Each unit of the compositor's scroll value is one 4% step. |
 
-Pinch gestures are not supported.
-
 ## Key repeat
 
-A held key repeats at the delay and rate the compositor sends. Release and
-loss of keyboard focus stop the repeat. A rate of 0 disables repeat. See
-[The key repeat bug and its fix](../explanation/key-repeat.md).
+A held key repeats at the delay and rate the compositor sends, if the
+keymap marks the key as repeating. Release and loss of keyboard focus stop
+the repeat. A rate of 0 disables repeat. `src/repeat.rs` holds the repeat
+state.
 
 ## Default binds
 
-The default binds are `DEFAULT_BINDS` in `src/keys.rs`, in the order imv
-adds them. They match imv 5.0.1. `suppress_default_binds` removes all of
-them.
+The default binds are `DEFAULT_BINDS` in `src/keys.rs`, in the order
+imvr adds them. `suppress_default_binds` removes all of them.
 
 The table below is generated from `DEFAULT_BINDS`. To regenerate it, run
 this command in the repository root:
@@ -134,7 +132,7 @@ sed -n '/^pub const DEFAULT_BINDS/,/^];/p' src/keys.rs \
 | `x` | `close` |
 | `f` | `fullscreen` |
 | `d` | `overlay` |
-| `p` | `exec echo $imv_current_file` |
+| `p` | `exec echo $imvr_current_file` |
 | `<Up>` | `zoom 1` |
 | `<Shift+plus>` | `zoom 1` |
 | `i` | `zoom 1` |
@@ -150,8 +148,3 @@ sed -n '/^pub const DEFAULT_BINDS/,/^];/p' src/keys.rs \
 | `<space>` | `toggle_playing` |
 | `t` | `slideshow +1` |
 | `<Shift+T>` | `slideshow -1` |
-
-> [!NOTE]
-> imv's man page lists `Ctrl+r` as rotate by 90 degrees. Neither imv's
-> code nor imvr binds it by default. imv's shipped `/etc/imv_config` binds
-> it.
