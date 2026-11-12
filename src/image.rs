@@ -2,12 +2,15 @@
 
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ::image::codecs::gif::GifDecoder;
 use ::image::codecs::png::PngDecoder;
 use ::image::codecs::webp::WebPDecoder;
 use ::image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use resvg::tiny_skia;
+use resvg::usvg::{self, fontdb};
 use thiserror::Error;
 
 use crate::types::Bitmap;
@@ -60,11 +63,16 @@ impl Image {
 /// Reads and decodes the image file at `path`, detecting its format from
 /// its content.
 pub fn decode_file(path: &Path) -> Result<Image, ImageError> {
-    decode_bytes(&std::fs::read(path)?)
+    decode(&std::fs::read(path)?, path.parent())
 }
 
 /// Decodes an image held in memory, such as data read from stdin.
 pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
+    decode(bytes, None)
+}
+
+/// `base_dir` resolves files an SVG references by relative path.
+fn decode(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
     let cursor = || io::Cursor::new(bytes);
     match ::image::guess_format(bytes) {
         Ok(ImageFormat::Gif) => animated(unlimited(GifDecoder::new(cursor())?)?),
@@ -89,8 +97,45 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
             reader.no_limits();
             still(reader.into_decoder()?)
         }
+        Err(_) if looks_like_svg(bytes) => svg(bytes, base_dir),
         Err(_) => Err(ImageError::Unsupported),
     }
+}
+
+/// Matches imv's SVG sniffing: an `<svg` tag within the first 4 KiB.
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(4096)];
+    head.windows(4).any(|w| w == b"<svg" || w == b"<SVG")
+}
+
+fn svg(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
+    let mut options = usvg::Options {
+        resources_dir: base_dir.map(Path::to_path_buf),
+        ..usvg::Options::default()
+    };
+    // Scanning system fonts takes seconds, so only SVGs with text pay for it.
+    if bytes.windows(5).any(|w| w == b"<text") {
+        static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
+        options.fontdb = Arc::clone(FONTS.get_or_init(|| {
+            let mut db = fontdb::Database::new();
+            db.load_system_fonts();
+            Arc::new(db)
+        }));
+    }
+    let tree =
+        usvg::Tree::from_data(bytes, &options).map_err(|e| ImageError::Decode(Box::new(e)))?;
+    let size = tree.size().to_int_size();
+    let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
+        .ok_or_else(|| ImageError::Decode("SVG has an empty size".into()))?;
+    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    let bitmap = Bitmap::new(size.width(), size.height(), pixmap.take_demultiplied())
+        .map_err(|e| ImageError::Decode(Box::new(e)))?;
+    Ok(Image {
+        frames: vec![Frame {
+            bitmap,
+            delay: Duration::ZERO,
+        }],
+    })
 }
 
 // imv imposes no size limits, so large panoramas must load too.
@@ -249,6 +294,26 @@ mod tests {
 
         assert_eq!(image.frames().len(), 1);
         assert_eq!(image.frames()[0].delay, Duration::ZERO);
+    }
+
+    const SVG: &str = r##"<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2">
+  <rect width="2" height="2" fill="#f00"/>
+  <rect x="2" width="2" height="2" fill="#00f"/>
+</svg>"##;
+
+    #[test]
+    fn svg_renders_at_its_intrinsic_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drawing");
+        std::fs::write(&path, SVG).unwrap();
+
+        let image = decode_file(&path).unwrap();
+
+        let bitmap = &image.frames()[0].bitmap;
+        assert_eq!((bitmap.width(), bitmap.height()), (4, 2));
+        assert_eq!(&bitmap.pixels()[..4], RED);
+        assert_eq!(&bitmap.pixels()[12..16], BLUE);
     }
 
     #[test]
