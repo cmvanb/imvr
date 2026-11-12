@@ -284,20 +284,31 @@ pub fn draw(
     };
     let level = &texture.levels[0];
     let (su, sv) = placement.texels_per_pixel;
+    let checks = background == Background::Checks;
     let width = canvas.width as usize;
     canvas.rows_mut().for_each(|(y, row)| {
         let py = y as f64 + 0.5;
         for x in placement.span(y, width) {
             let local = placement.local(x as f64 + 0.5, py);
-            if placement.covers(local) {
-                let (lx, ly) = local;
-                blend(
-                    &mut row[x * 4..x * 4 + 4],
-                    sample_nearest(level, lx * su, ly * sv),
-                );
+            if !placement.covers(local) {
+                continue;
             }
+            let (lx, ly) = local;
+            let px = &mut row[x * 4..x * 4 + 4];
+            if checks {
+                px.copy_from_slice(&checker(lx, ly));
+            }
+            blend(px, sample_nearest(level, lx * su, ly * sv));
         }
     });
+}
+
+/// The chequerboard texel under quad point `lx`, `ly`: 8 pixel squares of
+/// imv's light and dark grey, light at the image's top-left corner.
+fn checker(lx: f64, ly: f64) -> [u8; 4] {
+    let odd = ((lx as u32 / 8) + (ly as u32 / 8)) % 2 == 1;
+    let v = if odd { 0x80 } else { 0xcc };
+    [v, v, v, 255]
 }
 
 fn pack(color: Rgb) -> [u8; 4] {
@@ -457,5 +468,72 @@ mod tests {
     fn rotation_by_minus_270_degrees_equals_90() {
         let frame = draw_quad(|v| v.rotate_by(-270.0));
         assert_eq!(inner(&frame), [BLUE, RED, WHITE, GREEN]);
+    }
+
+    fn render(
+        window: Size,
+        texture: &Texture,
+        adjust: impl Fn(&mut Viewport),
+        background: Background,
+        upscaling: Upscaling,
+    ) -> (Vec<u8>, usize) {
+        let mut view = Viewport::new(window);
+        view.scale_to_actual(texture.size());
+        adjust(&mut view);
+        let stride = window.width as usize * 4;
+        let mut buf = vec![0u8; stride * window.height as usize];
+        let mut canvas = Canvas::new(&mut buf, window.width, window.height, stride).unwrap();
+        draw(&mut canvas, &view, Some(texture), background, upscaling);
+        (buf, stride)
+    }
+
+    fn at((buf, stride): &(Vec<u8>, usize), x: usize, y: usize) -> Rgb {
+        let i = y * stride + x * 4;
+        Rgb {
+            r: buf[i + 2],
+            g: buf[i + 1],
+            b: buf[i],
+        }
+    }
+
+    #[test]
+    fn arbitrary_rotation_covers_a_turned_square() {
+        let texture = Texture::new(&bitmap(10, &[RED; 100]));
+        let frame = render(
+            Size::new(20, 20),
+            &texture,
+            |v| v.rotate_to(45.0),
+            Background::Solid(GREY),
+            Upscaling::Linear,
+        );
+        let probes = [(10, 10), (10, 3), (3, 10), (16, 10), (5, 5), (15, 15)];
+        let seen = probes.map(|(x, y)| at(&frame, x, y));
+        assert_eq!(seen, [RED, RED, RED, RED, GREY, GREY]);
+    }
+
+    #[test]
+    fn checks_background_draws_8_pixel_squares_under_image_only() {
+        let clear = Bitmap::new(16, 16, vec![0; 16 * 16 * 4]).unwrap();
+        let frame = render(
+            Size::new(20, 16),
+            &Texture::new(&clear),
+            |_| {},
+            Background::Checks,
+            Upscaling::Linear,
+        );
+        let light = Rgb {
+            r: 0xcc,
+            g: 0xcc,
+            b: 0xcc,
+        };
+        let dark = Rgb {
+            r: 0x80,
+            g: 0x80,
+            b: 0x80,
+        };
+        let probes = [(1, 0), (2, 0), (9, 7), (10, 0), (2, 8), (17, 15), (18, 0)];
+        let seen = probes.map(|(x, y)| at(&frame, x, y));
+        let black = Rgb::default();
+        assert_eq!(seen, [black, light, light, dark, dark, light, black]);
     }
 }
