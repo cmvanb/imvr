@@ -18,24 +18,24 @@ pub const MAX_COMMAND_LEN: usize = 4094;
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
     /// The socket could not be created at `path`.
-    #[error("Failed to bind {}: {source}", path.display())]
+    #[error("Failed to bind {}", path.display())]
     Bind { path: PathBuf, source: io::Error },
     /// Another live server already listens at `path`.
     #[error("Another instance already listens on {}", path.display())]
     InUse { path: PathBuf },
     /// The server thread could not be started.
-    #[error("Failed to start IPC thread: {0}")]
-    Spawn(io::Error),
+    #[error("Failed to start IPC thread")]
+    Spawn(#[source] io::Error),
     /// No server accepted the connection at `path`.
-    #[error("Failed to connect: {source}")]
+    #[error("Failed to connect")]
     Connect { path: PathBuf, source: io::Error },
     /// The command exceeds [`MAX_COMMAND_LEN`] bytes.
     // imv-msg's message, which counts its buffer size, not the command.
     #[error("Command cannot be longer than 4096")]
     CommandTooLong { len: usize },
     /// The command could not be written to the socket.
-    #[error("Failed to write: {0}")]
-    Write(io::Error),
+    #[error("Failed to write")]
+    Write(#[source] io::Error),
 }
 
 /// Returns the socket path of the imv or imvr instance with process id
