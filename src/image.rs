@@ -9,6 +9,7 @@ use ::image::codecs::gif::GifDecoder;
 use ::image::codecs::png::PngDecoder;
 use ::image::codecs::webp::WebPDecoder;
 use ::image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use jxl_oxide::{JxlImage, PixelFormat};
 use resvg::tiny_skia;
 use resvg::usvg::{self, fontdb};
 use thiserror::Error;
@@ -54,6 +55,15 @@ pub struct Image {
 }
 
 impl Image {
+    fn from_frames(mut frames: Vec<Frame>) -> Result<Self, ImageError> {
+        match frames.as_mut_slice() {
+            [] => return Err(ImageError::Decode("image has no frames".into())),
+            [only] => only.delay = Duration::ZERO,
+            _ => {}
+        }
+        Ok(Self { frames })
+    }
+
     /// The frames in display order; never empty.
     pub fn frames(&self) -> &[Frame] {
         &self.frames
@@ -97,9 +107,60 @@ fn decode(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
             reader.no_limits();
             still(reader.into_decoder()?)
         }
+        Err(_) if is_jpeg_xl(bytes) => jpeg_xl(bytes),
         Err(_) if looks_like_svg(bytes) => svg(bytes, base_dir),
         Err(_) => Err(ImageError::Unsupported),
     }
+}
+
+fn is_jpeg_xl(bytes: &[u8]) -> bool {
+    const CODESTREAM: &[u8] = &[0xff, 0x0a];
+    const CONTAINER: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n";
+    bytes.starts_with(CODESTREAM) || bytes.starts_with(CONTAINER)
+}
+
+fn jpeg_xl(bytes: &[u8]) -> Result<Image, ImageError> {
+    let image = JxlImage::builder()
+        .read(bytes)
+        .map_err(ImageError::Decode)?;
+    let to_rgba: fn(&[f32]) -> [f32; 4] = match image.pixel_format() {
+        PixelFormat::Gray => |p| [p[0], p[0], p[0], 1.0],
+        PixelFormat::Graya => |p| [p[0], p[0], p[0], p[1]],
+        PixelFormat::Rgb => |p| [p[0], p[1], p[2], 1.0],
+        PixelFormat::Rgba => |p| [p[0], p[1], p[2], p[3]],
+        PixelFormat::Cmyk | PixelFormat::Cmyka => return Err(ImageError::Unsupported),
+    };
+    let seconds_per_tick = image
+        .image_header()
+        .metadata
+        .animation
+        .as_ref()
+        .filter(|a| a.tps_numerator != 0)
+        .map(|a| f64::from(a.tps_denominator) / f64::from(a.tps_numerator));
+
+    let frames = (0..image.num_loaded_keyframes())
+        .map(|index| {
+            let render = image.render_frame(index).map_err(ImageError::Decode)?;
+            let mut stream = render.stream();
+            let (width, height) = (stream.width(), stream.height());
+            let channels = stream.channels() as usize;
+            let mut samples = vec![0.0f32; width as usize * height as usize * channels];
+            stream.write_to_buffer(&mut samples);
+            let pixels = samples
+                .chunks_exact(channels)
+                .flat_map(to_rgba)
+                .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                .collect();
+            Ok(Frame {
+                bitmap: Bitmap::new(width, height, pixels)
+                    .map_err(|e| ImageError::Decode(Box::new(e)))?,
+                delay: seconds_per_tick.map_or(Duration::ZERO, |s| {
+                    Duration::from_secs_f64(s * f64::from(render.duration()))
+                }),
+            })
+        })
+        .collect::<Result<Vec<_>, ImageError>>()?;
+    Image::from_frames(frames)
 }
 
 /// Matches imv's SVG sniffing: an `<svg` tag within the first 4 KiB.
@@ -157,7 +218,7 @@ fn still(mut decoder: impl ImageDecoder) -> Result<Image, ImageError> {
 }
 
 fn animated<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Image, ImageError> {
-    let mut frames = decoder
+    let frames = decoder
         .into_frames()
         .map(|frame| {
             let frame = frame?;
@@ -167,14 +228,7 @@ fn animated<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Image, ImageError>
             })
         })
         .collect::<Result<Vec<_>, ImageError>>()?;
-    match frames.as_mut_slice() {
-        [] => Err(ImageError::Decode("animation has no frames".into())),
-        [only] => {
-            only.delay = Duration::ZERO;
-            Ok(Image { frames })
-        }
-        _ => Ok(Image { frames }),
-    }
+    Image::from_frames(frames)
 }
 
 fn to_bitmap(image: ::image::RgbaImage) -> Result<Bitmap, ImageError> {
@@ -314,6 +368,23 @@ mod tests {
         assert_eq!((bitmap.width(), bitmap.height()), (4, 2));
         assert_eq!(&bitmap.pixels()[..4], RED);
         assert_eq!(&bitmap.pixels()[12..16], BLUE);
+    }
+
+    // `cjxl -d 0` of a 2x1 image, red then blue; no JPEG XL encoder exists
+    // in Rust to generate it at test time.
+    const RED_THEN_BLUE_JXL: [u8; 25] = [
+        0xff, 0x0a, 0x00, 0x70, 0x10, 0x09, 0x08, 0x00, 0x01, 0x00, 0x34, 0x00, 0x4b, 0x18, 0x8b,
+        0x15, 0xc2, 0x41, 0xe0, 0x05, 0x02, 0x00, 0x40, 0x00, 0x01,
+    ];
+
+    #[test]
+    fn jpeg_xl_decodes_to_rgba() {
+        let image = decode_bytes(&RED_THEN_BLUE_JXL).unwrap();
+
+        assert_eq!(image.frames().len(), 1);
+        let bitmap = &image.frames()[0].bitmap;
+        assert_eq!((bitmap.width(), bitmap.height()), (2, 1));
+        assert_eq!(bitmap.pixels(), [RED, BLUE].concat());
     }
 
     #[test]
