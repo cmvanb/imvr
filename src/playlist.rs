@@ -262,7 +262,7 @@ impl Playlist {
         } else {
             Direction::Forward
         };
-        self.changed = previous != self.current;
+        self.changed |= previous != self.current;
     }
 
     /// Selects an entry by the `goto` command's index: 1 is the first entry,
@@ -279,7 +279,7 @@ impl Playlist {
         let index = if index < 0 { index + len } else { index }.clamp(0, len - 1) as usize;
         let previous = self.current;
         self.current = index;
-        self.changed = previous != index;
+        self.changed |= previous != index;
         self.direction = if index >= previous {
             Direction::Forward
         } else {
@@ -651,6 +651,18 @@ mod tests {
         playlist.goto(1);
 
         assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn selecting_the_current_entry_keeps_a_pending_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut playlist = Playlist::new();
+        playlist.add(touch(dir.path(), "a.png"), Recursion::Flat);
+        playlist.add(touch(dir.path(), "b.png"), Recursion::Flat);
+
+        playlist.select_start("1", Arrival::Complete);
+
+        assert!(playlist.take_changed());
     }
 
     #[test]
