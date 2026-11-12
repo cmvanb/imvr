@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod command;
 pub mod config;
+pub mod console;
 pub mod expand;
 pub mod image;
 pub mod ipc;
