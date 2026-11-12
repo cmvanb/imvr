@@ -5,7 +5,7 @@
 set -u
 here=$(dirname "$(readlink -f "$0")")
 source "$here/lib.sh"
-bin=$(command -v "$1" || readlink -f "$1")
+bin=$(readlink -f "$(command -v "$1")")
 failures=0
 
 e2e_start_sway || exit 2
