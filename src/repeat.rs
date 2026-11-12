@@ -135,4 +135,24 @@ mod tests {
         r.press(50, false, t0);
         assert_eq!(r.poll(t0 + DELAY), Some(36));
     }
+
+    #[test]
+    fn late_poll_yields_one_repeat_instead_of_a_burst() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        let stalled = t0 + Duration::from_secs(5);
+        let first = r.poll(stalled);
+        let second = r.poll(stalled);
+        assert_eq!((first, second), (Some(36), None));
+    }
+
+    #[test]
+    fn releasing_another_key_keeps_held_key_repeating() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        r.release(50);
+        assert_eq!(r.poll(t0 + DELAY), Some(36));
+    }
 }
