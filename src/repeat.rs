@@ -14,6 +14,20 @@ pub enum RepeatRate {
     },
 }
 
+impl RepeatRate {
+    /// Converts `wl_keyboard.repeat_info`: `rate` repeats per second after
+    /// `delay` milliseconds. A rate of zero or less disables repeat.
+    pub fn from_wayland(rate: i32, delay: i32) -> Self {
+        match u32::try_from(rate) {
+            Ok(rate) if rate > 0 => Self::Enabled {
+                delay: Duration::from_millis(u64::try_from(delay).unwrap_or(0)),
+                interval: Duration::from_secs(1) / rate,
+            },
+            _ => Self::Disabled,
+        }
+    }
+}
+
 /// Repeat state for the keyboard.
 #[derive(Debug)]
 pub struct KeyRepeat<K> {
@@ -46,6 +60,13 @@ impl<K: Copy + Eq> KeyRepeat<K> {
 
     pub fn release(&mut self, key: K) {
         if self.held.as_ref().is_some_and(|h| h.key == key) {
+            self.held = None;
+        }
+    }
+
+    pub fn set_rate(&mut self, rate: RepeatRate) {
+        self.rate = rate;
+        if rate == RepeatRate::Disabled {
             self.held = None;
         }
     }
@@ -154,5 +175,30 @@ mod tests {
         r.press(36, true, t0);
         r.release(50);
         assert_eq!(r.poll(t0 + DELAY), Some(36));
+    }
+
+    #[test]
+    fn wayland_rate_zero_disables_repeat() {
+        assert_eq!(RepeatRate::from_wayland(0, 600), RepeatRate::Disabled);
+    }
+
+    #[test]
+    fn wayland_rate_converts_to_delay_and_interval() {
+        assert_eq!(
+            RepeatRate::from_wayland(25, 600),
+            RepeatRate::Enabled {
+                delay: DELAY,
+                interval: INTERVAL
+            }
+        );
+    }
+
+    #[test]
+    fn disabling_repeat_stops_held_key() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        r.set_rate(RepeatRate::Disabled);
+        assert_eq!(r.poll(t0 + DELAY), None);
     }
 }
