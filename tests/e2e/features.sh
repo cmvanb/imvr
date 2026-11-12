@@ -134,6 +134,12 @@ sleep 0.5
 check "-n 1 loads the first image" "$(pixel 640 400)" '^255 0 0$'
 stop
 
+launch "$work/imgs" .
+sock=$XDG_RUNTIME_DIR/imv-$viewer_pid.sock
+kill -TERM "$viewer_pid"
+wait "$viewer_pid" 2> /dev/null
+check "SIGTERM removes the IPC socket" "$([ -e "$sock" ] && echo left || echo removed)" '^removed$'
+
 launch "$work/imgs" -x .
 send goto -1
 send next
