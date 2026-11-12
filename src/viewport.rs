@@ -16,6 +16,18 @@ impl Size {
     }
 }
 
+const MIN_SCALE: f64 = 0.1;
+const MAX_SCALE: f64 = 100.0;
+
+/// The fixed point of a zoom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ZoomAnchor {
+    /// The center of the image, as keyboard and command zooms use.
+    ImageCenter,
+    /// A window position in buffer pixels, such as the mouse pointer.
+    Point { x: f64, y: f64 },
+}
+
 /// Where the image sits in the window and how it is transformed.
 ///
 /// The image's unrotated top-left corner is at `offset`, drawn `scale` times
@@ -101,6 +113,58 @@ impl Viewport {
             .saturating_add(dy)
             .max(-h)
             .min(self.window.height as i32);
+    }
+
+    /// Zooms by `amount` steps of 4%, negative to zoom out, as the `zoom`
+    /// command and the scroll wheel do.
+    pub fn zoom(&mut self, image: Size, anchor: ZoomAnchor, amount: i32) {
+        self.scale_by(image, anchor, 1.04f64.powf(amount as f64));
+    }
+
+    /// Multiplies the scale by `factor`, limited to 0.1 through 100, as
+    /// `zoom <percent>%` and pinch gestures do. An image narrower or shorter
+    /// than the window is pulled toward the window center on that axis.
+    pub fn scale_by(&mut self, image: Size, anchor: ZoomAnchor, factor: f64) {
+        let prev_scale = self.scale;
+        let (iw, ih) = (image.width as f64, image.height as f64);
+        let (ww, wh) = (self.window.width as i32, self.window.height as i32);
+
+        let (mut x, mut y) = match anchor {
+            ZoomAnchor::Point { x, y } => (x as i32 - self.x, y as i32 - self.y),
+            ZoomAnchor::ImageCenter => (
+                (prev_scale * iw / 2.0) as i32,
+                (prev_scale * ih / 2.0) as i32,
+            ),
+        };
+
+        let scaled_width = (iw * prev_scale) as i32;
+        let scaled_height = (ih * prev_scale) as i32;
+        let ic_x = self.x + scaled_width / 2;
+        let ic_y = self.y + scaled_height / 2;
+        let wc_x = ww / 2;
+        let wc_y = wh / 2;
+
+        self.scale = (self.scale * factor).clamp(MIN_SCALE, MAX_SCALE);
+
+        let zooming_out = self.scale < prev_scale;
+        if scaled_width < ww {
+            x = if zooming_out {
+                scaled_width / 2 - (ic_x - wc_x) * 2
+            } else {
+                scaled_width / 2
+            };
+        }
+        if scaled_height < wh {
+            y = if zooming_out {
+                scaled_height / 2 - (ic_y - wc_y) * 2
+            } else {
+                scaled_height / 2
+            };
+        }
+
+        let ratio = self.scale / prev_scale;
+        self.x = (self.x as f64 + (x as f64 - x as f64 * ratio)) as i32;
+        self.y = (self.y as f64 + (y as f64 - y as f64 * ratio)) as i32;
     }
 
     /// Sets where an image larger than the window is placed when centered, as
@@ -239,5 +303,54 @@ mod tests {
         v.scale_to_actual(image);
         v.pan(1000, -1000, image);
         assert_eq!(v.offset(), (400, -50));
+    }
+
+    fn actual(window: u32, image: Size) -> Viewport {
+        let mut v = view(window, window);
+        v.scale_to_actual(image);
+        v
+    }
+
+    #[test]
+    fn zoom_in_about_image_center_keeps_small_image_centered() {
+        let image = Size::new(100, 100);
+        let mut v = actual(400, image);
+        v.scale_by(image, ZoomAnchor::ImageCenter, 2.0);
+        assert_eq!((v.scale(), v.offset()), (2.0, (100, 100)));
+    }
+
+    #[test]
+    fn zoom_amount_scales_by_four_percent_steps() {
+        let image = Size::new(100, 100);
+        let mut v = actual(400, image);
+        v.zoom(image, ZoomAnchor::ImageCenter, 3);
+        assert_eq!((v.scale(), v.offset()), (1.04f64.powf(3.0), (143, 143)));
+    }
+
+    #[test]
+    fn zoom_is_limited_to_ten_percent_and_ten_thousand_percent() {
+        let image = Size::new(100, 100);
+        let mut v = actual(400, image);
+        v.scale_by(image, ZoomAnchor::ImageCenter, 1000.0);
+        let max = v.scale();
+        v.scale_by(image, ZoomAnchor::ImageCenter, 0.00001);
+        assert_eq!((max, v.scale()), (100.0, 0.1));
+    }
+
+    #[test]
+    fn zoom_about_point_keeps_image_pixel_under_point() {
+        let image = Size::new(1000, 1000);
+        let mut v = actual(400, image);
+        v.scale_by(image, ZoomAnchor::Point { x: 0.0, y: 0.0 }, 2.0);
+        assert_eq!(v.offset(), (-600, -600));
+    }
+
+    #[test]
+    fn zoom_out_pulls_small_image_back_to_window_center() {
+        let image = Size::new(100, 100);
+        let mut v = actual(400, image);
+        v.pan(-100, 0, image);
+        v.scale_by(image, ZoomAnchor::ImageCenter, 0.5);
+        assert_eq!(v.offset(), (175, 175));
     }
 }
