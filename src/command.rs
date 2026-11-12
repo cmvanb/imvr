@@ -1,5 +1,7 @@
 //! Command-line parsing for imv commands, aliases, and command lists.
 
+use std::str::FromStr;
+
 use thiserror::Error;
 
 /// Splits a command list on each `;` outside quotes, as imv does for bind
@@ -84,9 +86,54 @@ fn scan(command: &str) -> Result<Vec<Token>, CommandError> {
     Ok(tokens)
 }
 
+/// One imv command with its arguments checked and typed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Quit imv.
+    Quit,
+    /// Toggle fullscreen.
+    Fullscreen,
+    /// Toggle the overlay.
+    Overlay,
+    /// Recenter the image.
+    Center,
+    /// Reset the view: center, and rescale with the current scaling mode.
+    Reset,
+    /// Load the next frame of an animated image.
+    NextFrame,
+    /// Toggle playback of an animated image.
+    TogglePlaying,
+}
+
+impl FromStr for Command {
+    type Err = CommandError;
+
+    /// Parses one command by its full name, without resolving aliases.
+    fn from_str(command: &str) -> Result<Self, Self::Err> {
+        let tokens = scan(command)?;
+        let name = tokens.first().ok_or(CommandError::Empty)?;
+        Ok(match name.text.as_str() {
+            "quit" => Self::Quit,
+            "fullscreen" => Self::Fullscreen,
+            "overlay" => Self::Overlay,
+            "center" => Self::Center,
+            "reset" => Self::Reset,
+            "next_frame" => Self::NextFrame,
+            "toggle_playing" => Self::TogglePlaying,
+            other => return Err(CommandError::Unknown(other.to_owned())),
+        })
+    }
+}
+
 /// A command that cannot be run.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum CommandError {
+    /// The command text holds no command name.
+    #[error("empty command")]
+    Empty,
+    /// No command or alias has this name.
+    #[error("unknown command: '{0}'")]
+    Unknown(String),
     /// A quote is opened and never closed.
     #[error("unterminated quote in '{0}'")]
     UnterminatedQuote(String),
@@ -133,5 +180,50 @@ mod tests {
             tokenize("exec echo 'hi"),
             Err(CommandError::UnterminatedQuote("exec echo 'hi".into()))
         );
+    }
+
+    fn parse(command: &str) -> Result<Command, CommandError> {
+        command.parse()
+    }
+
+    #[test]
+    fn argumentless_commands_parse_and_ignore_extra_arguments() {
+        let parsed: Vec<Command> = [
+            "quit",
+            " fullscreen ",
+            "overlay now",
+            "center",
+            "reset",
+            "next_frame",
+            "toggle_playing",
+        ]
+        .iter()
+        .map(|c| parse(c).unwrap())
+        .collect();
+        assert_eq!(
+            parsed,
+            [
+                Command::Quit,
+                Command::Fullscreen,
+                Command::Overlay,
+                Command::Center,
+                Command::Reset,
+                Command::NextFrame,
+                Command::TogglePlaying,
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_command_is_an_error() {
+        assert_eq!(
+            parse("frobnicate 1"),
+            Err(CommandError::Unknown("frobnicate".into()))
+        );
+    }
+
+    #[test]
+    fn blank_command_is_an_error() {
+        assert_eq!(parse("  "), Err(CommandError::Empty));
     }
 }
