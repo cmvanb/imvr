@@ -183,10 +183,12 @@ impl Binds {
             };
             node = &mut node.children[index];
             let last = i + 1 == keys.len();
-            if last {
-                node.commands
-                    .get_or_insert_with(Vec::new)
-                    .push(command.to_owned());
+            match &mut node.commands {
+                Some(_) if !last => return Err(BindConflict),
+                Some(commands) => commands.push(command.to_owned()),
+                None if last && !node.children.is_empty() => return Err(BindConflict),
+                None if last => node.commands = Some(vec![command.to_owned()]),
+                None => {}
             }
         }
         Ok(())
@@ -329,6 +331,25 @@ mod tests {
     fn rebinding_keys_replaces_their_commands() {
         let mut b = binds(&[("x", "close"), ("x", "quit")]);
         assert_eq!(press(&mut b, "x"), Some(vec!["quit".to_owned()]));
+    }
+
+    #[test]
+    fn binding_a_prefix_of_an_existing_bind_conflicts() {
+        let mut b = binds(&[("gg", "goto 0")]);
+        assert_eq!(b.bind(&keys("g"), "next"), Err(BindConflict));
+    }
+
+    #[test]
+    fn binding_an_extension_of_an_existing_bind_conflicts() {
+        let mut b = binds(&[("g", "next")]);
+        assert_eq!(b.bind(&keys("gx"), "prev"), Err(BindConflict));
+    }
+
+    #[test]
+    fn conflicting_bind_leaves_the_existing_bind() {
+        let mut b = binds(&[("g", "next")]);
+        let _ = b.bind(&keys("gx"), "prev");
+        assert_eq!(press(&mut b, "g"), Some(vec!["next".to_owned()]));
     }
 
     #[test]
