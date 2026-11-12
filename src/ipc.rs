@@ -30,8 +30,7 @@ pub enum IpcError {
     #[error("Failed to connect")]
     Connect { path: PathBuf, source: io::Error },
     /// The command exceeds [`MAX_COMMAND_LEN`] bytes.
-    // The message states the buffer size, not the command limit.
-    #[error("Command cannot be longer than 4096")]
+    #[error("Command cannot be longer than {MAX_COMMAND_LEN} bytes")]
     CommandTooLong { len: usize },
     /// The command could not be written to the socket.
     #[error("Failed to write")]
