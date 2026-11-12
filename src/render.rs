@@ -979,4 +979,46 @@ mod tests {
         );
         assert_eq!(at(&frame, 1, 1), GREY);
     }
+
+    #[test]
+    fn quarter_turn_at_actual_size_keeps_linear_pixels_exact() {
+        let texture = Texture::new(&bitmap(2, &[RED, GREEN, BLUE, WHITE]));
+        let frame = render(
+            Size::new(4, 4),
+            &texture,
+            |v| v.rotate_to(270.0),
+            Background::Solid(GREY),
+            Upscaling::Linear,
+        );
+        let seen = [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(x, y)| at(&frame, x, y));
+        assert_eq!(seen, [GREEN, WHITE, RED, BLUE]);
+    }
+
+    #[test]
+    fn scaled_to_window_nearest_neighbour_draws_texel_blocks() {
+        let frame = draw_quad(|v| v.rescale(Size::new(2, 2), ScalingMode::Full));
+        let (r, g, b, w) = (RED, GREEN, BLUE, WHITE);
+        #[rustfmt::skip]
+        let expected = [
+            r, r, g, g,
+            r, r, g, g,
+            b, b, w, w,
+            b, b, w, w,
+        ];
+        assert_eq!(frame, expected);
+    }
+
+    #[test]
+    fn cropped_image_shows_its_center() {
+        let wide = bitmap(4, &[RED, GREEN, BLUE, WHITE]);
+        let frame = render(
+            Size::new(2, 2),
+            &Texture::new(&wide),
+            |v| v.rescale(Size::new(4, 1), ScalingMode::Crop),
+            Background::Solid(GREY),
+            Upscaling::NearestNeighbour,
+        );
+        let seen = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| at(&frame, x, y));
+        assert_eq!(seen, [GREEN, BLUE, GREEN, BLUE]);
+    }
 }
