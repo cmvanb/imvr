@@ -116,7 +116,12 @@ pub enum Command {
     /// so -1 is the last image. Out-of-range indexes clamp to the ends.
     Goto(i64),
     /// Pan the view by these amounts in pixels.
-    Pan { x: i32, y: i32 },
+    Pan {
+        /// Pixels to move the image right; negative moves it left.
+        x: i32,
+        /// Pixels to move the image down; negative moves it up.
+        y: i32,
+    },
     /// Change the zoom.
     Zoom(Zoom),
     /// Rotate the image clockwise.
