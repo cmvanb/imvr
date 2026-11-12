@@ -44,6 +44,8 @@ pub fn tokenize(command: &str) -> Result<Vec<String>, CommandError> {
 
 struct Token {
     text: String,
+    /// Byte offset of the token's first raw character in the command.
+    start: usize,
 }
 
 fn scan(command: &str) -> Result<Vec<Token>, CommandError> {
@@ -51,13 +53,14 @@ fn scan(command: &str) -> Result<Vec<Token>, CommandError> {
     let mut tokens = Vec::new();
     let mut current: Option<Token> = None;
     let mut chars = command.char_indices().peekable();
-    while let Some((_, c)) = chars.next() {
+    while let Some((i, c)) = chars.next() {
         if matches!(c, ' ' | '\t') {
             tokens.extend(current.take());
             continue;
         }
         let token = current.get_or_insert_with(|| Token {
             text: String::new(),
+            start: i,
         });
         match c {
             '\'' => loop {
@@ -128,6 +131,36 @@ pub enum Command {
     Slideshow(Slideshow),
     /// Set what is drawn behind the image.
     Background(Background),
+    /// Remove images from the list.
+    Close(Close),
+    /// Add images to the list.
+    Open {
+        /// Load directories recursively, from `-r`.
+        recursive: bool,
+        /// The raw path arguments; shell-expand them with
+        /// [`crate::expand::expand_words`] to get the paths.
+        paths: String,
+    },
+    /// Run this text with `sh -c`, with imv's variables in the environment.
+    Exec(String),
+    /// Bind a key sequence to a command list.
+    Bind {
+        /// The key sequence, in imv(5) bind syntax.
+        keys: String,
+        /// The raw command list; split it with [`split_commands`].
+        commands: String,
+    },
+}
+
+/// Which images `close` removes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Close {
+    /// The selected image.
+    Current,
+    /// The image at this zero-based index.
+    Index(usize),
+    /// Every image.
+    All,
 }
 
 /// A new value for a setting that `next` can cycle.
@@ -197,6 +230,7 @@ impl FromStr for Command {
         let tokens = scan(command)?;
         let name = tokens.first().ok_or(CommandError::Empty)?;
         let args: Vec<&str> = tokens[1..].iter().map(|t| t.text.as_str()).collect();
+        let raw_from = |i: usize| tokens.get(i).map_or("", |t| &command[t.start..]);
         Ok(match name.text.as_str() {
             "next" => Self::Next(offset(&args, "next [offset]")?),
             "prev" => Self::Prev(offset(&args, "prev [offset]")?),
@@ -258,6 +292,39 @@ impl FromStr for Command {
             "background" => match args[..] {
                 [background] => Self::Background(background.parse()?),
                 _ => return Err(CommandError::Usage("background <checks|hex-color>")),
+            },
+            "close" => Self::Close(match args[..] {
+                ["all"] => Close::All,
+                [index] => match number::<usize>(index, "close [index|all]")? {
+                    0 => return Err(CommandError::Usage("close [index|all]")),
+                    index => Close::Index(index - 1),
+                },
+                _ => Close::Current,
+            }),
+            "open" => {
+                let raw = raw_from(1);
+                let (recursive, paths) = match raw.strip_prefix("-r") {
+                    Some(paths) => (true, paths.trim_start_matches([' ', '\t'])),
+                    None => (false, raw),
+                };
+                if paths.trim().is_empty() {
+                    return Err(CommandError::Usage("open [-r] <paths ...>"));
+                }
+                Self::Open {
+                    recursive,
+                    paths: paths.to_owned(),
+                }
+            }
+            "exec" => match raw_from(1) {
+                "" => return Err(CommandError::Usage("exec <command>")),
+                shell => Self::Exec(shell.to_owned()),
+            },
+            "bind" => match args[..] {
+                [keys, _, ..] => Self::Bind {
+                    keys: keys.to_owned(),
+                    commands: raw_from(2).to_owned(),
+                },
+                _ => return Err(CommandError::Usage("bind <keys> <commands>")),
             },
             "quit" => Self::Quit,
             "fullscreen" => Self::Fullscreen,
@@ -620,6 +687,93 @@ mod tests {
         assert_eq!(
             parse("slideshow fast"),
             Err(CommandError::Usage("slideshow <+amount|-amount|duration>"))
+        );
+    }
+
+    #[test]
+    fn close_defaults_to_current_image() {
+        assert_eq!(parse("close").unwrap(), Command::Close(Close::Current));
+    }
+
+    #[test]
+    fn close_takes_one_based_index_or_all() {
+        let parsed: Vec<Command> = ["close 3", "close all"]
+            .iter()
+            .map(|c| parse(c).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            [Command::Close(Close::Index(2)), Command::Close(Close::All)]
+        );
+    }
+
+    #[test]
+    fn close_rejects_index_below_one() {
+        assert_eq!(
+            parse("close 0"),
+            Err(CommandError::Usage("close [index|all]"))
+        );
+    }
+
+    #[test]
+    fn open_keeps_raw_paths_for_shell_expansion() {
+        assert_eq!(
+            parse(r#"open  ~/a.png "b c.png""#).unwrap(),
+            Command::Open {
+                recursive: false,
+                paths: r#"~/a.png "b c.png""#.into()
+            }
+        );
+    }
+
+    #[test]
+    fn open_dash_r_loads_recursively() {
+        assert_eq!(
+            parse("open -r dir").unwrap(),
+            Command::Open {
+                recursive: true,
+                paths: "dir".into()
+            }
+        );
+    }
+
+    #[test]
+    fn open_requires_paths() {
+        assert_eq!(
+            parse("open -r"),
+            Err(CommandError::Usage("open [-r] <paths ...>"))
+        );
+    }
+
+    #[test]
+    fn exec_keeps_shell_command_text_verbatim() {
+        assert_eq!(
+            parse(r#"exec  echo "$imv_current_file" | wl-copy  "#).unwrap(),
+            Command::Exec(r#"echo "$imv_current_file" | wl-copy  "#.into())
+        );
+    }
+
+    #[test]
+    fn exec_requires_a_shell_command() {
+        assert_eq!(parse("exec "), Err(CommandError::Usage("exec <command>")));
+    }
+
+    #[test]
+    fn bind_takes_keys_and_raw_command_list() {
+        assert_eq!(
+            parse("bind <Ctrl+x> exec rm 'a b'; next").unwrap(),
+            Command::Bind {
+                keys: "<Ctrl+x>".into(),
+                commands: "exec rm 'a b'; next".into()
+            }
+        );
+    }
+
+    #[test]
+    fn bind_requires_keys_and_commands() {
+        assert_eq!(
+            parse("bind x"),
+            Err(CommandError::Usage("bind <keys> <commands>"))
         );
     }
 
