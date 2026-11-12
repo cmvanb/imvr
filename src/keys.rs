@@ -4,6 +4,8 @@ use std::str::FromStr;
 
 use thiserror::Error;
 
+use crate::command::split_commands;
+
 /// Bind key syntax that does not parse.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum KeyParseError {
@@ -204,11 +206,8 @@ impl Binds {
     /// by `;`, outside quotes and not escaped with `\`.
     pub fn bind(&mut self, keys: &KeySequence, commands: &str) -> Result<(), BindConflict> {
         self.unbind(keys);
-        let mut rest = commands;
-        while !rest.is_empty() {
-            let (command, next) = split_command(rest);
+        for command in split_commands(commands) {
             self.add(keys.keys(), command)?;
-            rest = next;
         }
         Ok(())
     }
@@ -289,26 +288,6 @@ impl Binds {
             None => KeyMatch::Partial,
         }
     }
-}
-
-/// Splits off the first command at a `;` that is outside quotes and not
-/// escaped, returning it and the text after the `;`.
-fn split_command(s: &str) -> (&str, &str) {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut chars = s.char_indices();
-    while let Some((i, c)) = chars.next() {
-        match c {
-            '"' if !in_single => in_double = !in_double,
-            '\'' if !in_double => in_single = !in_single,
-            '\\' => {
-                chars.next();
-            }
-            ';' if !in_single && !in_double => return (&s[..i], &s[i + 1..]),
-            _ => {}
-        }
-    }
-    (s, "")
 }
 
 #[cfg(test)]
