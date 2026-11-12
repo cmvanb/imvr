@@ -20,7 +20,7 @@ pub enum Entry {
 }
 
 impl fmt::Display for Entry {
-    /// Prints the path, or `-` for stdin, as `imv -l` and `$imvr_current_file` do.
+    /// Prints the path, or `-` for stdin, as `imvr -l` and `$imvr_current_file` do.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::File(path) => write!(f, "{}", path.display()),
@@ -56,7 +56,7 @@ pub enum StartOutcome {
     Selected,
     /// Nothing matches yet; retry after more paths arrive.
     Pending,
-    /// Nothing matches; imv logs "Invalid starting image".
+    /// Nothing matches; the viewer logs "Invalid starting image".
     Invalid,
 }
 
@@ -377,8 +377,7 @@ impl Playlist {
     }
 
     /// Reports whether the selected file was modified since it was last
-    /// selected or reported, so the app reloads it. Call it from a timer;
-    /// imv checks once per second.
+    /// selected or reported, so the app reloads it. Call it from a timer.
     pub fn poll_modified(&mut self) -> bool {
         let Some(Entry::File(path)) = self.current() else {
             return false;

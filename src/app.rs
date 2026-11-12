@@ -724,7 +724,7 @@ impl App {
     }
 
     /// Runs a shell command with the `imvr_*` variables, without blocking
-    /// the viewer. imv waited for the command with `system`.
+    /// the viewer.
     fn exec(&self, shell: &str) {
         let file = self.current_file();
         let vars = self.snapshot(&file).vars();

@@ -173,8 +173,8 @@ impl FromStr for Background {
     }
 }
 
-/// Parses a boolean the way imv does: `1`, `yes`, `true`, and `on` are true,
-/// anything else is false.
+/// Parses a boolean: `1`, `yes`, `true`, and `on` are true, anything else
+/// is false.
 pub fn parse_bool(s: &str) -> bool {
     matches!(s, "1" | "yes" | "true" | "on")
 }
