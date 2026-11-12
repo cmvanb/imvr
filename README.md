@@ -3,8 +3,10 @@
 imvr is an image viewer for Wayland, written in Rust as a port of
 [imv](https://sr.ht/~exec64/imv) 5.0.1. It reads imv's config file and
 accepts imv's command-line options, commands, key binds, and IPC
-commands. If you use imv on Wayland, imvr replaces it without changes to
-your setup. If you are new to imv, imvr is a keyboard-driven viewer for
+commands. If you use imv on Wayland, your config, binds, and scripts carry
+over. Some formats and behaviors differ: read
+[Differences from imv](docs/explanation/differences-from-imv.md) before
+you switch. If you are new to imv, imvr is a keyboard-driven viewer for
 tiling compositors.
 
 ## Why it exists
