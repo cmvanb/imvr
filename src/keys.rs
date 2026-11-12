@@ -16,6 +16,10 @@ pub enum KeyParseError {
     /// A `<>` block names no key.
     #[error("empty '<>' in keys: '{0}'")]
     EmptyName(String),
+    /// Keys start with the pre-v4 `<Shift+n>` form, which imv ignores with
+    /// a warning. The current form is `<Shift+N>`.
+    #[error("'{0}' is the legacy bind syntax; <Shift+n> would now be <Shift+N>")]
+    LegacyShift(String),
 }
 
 /// Modifier keys held during a key press.
@@ -80,6 +84,12 @@ impl FromStr for KeySequence {
     /// Parses bind syntax: each plain character is one key, and `<name>`
     /// is one key with a multi-character name, such as `<Ctrl+a>p`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let legacy = s
+            .strip_prefix("<Shift+")
+            .is_some_and(|rest| matches!(rest.as_bytes(), [b'a'..=b'z', b'>', ..]));
+        if legacy {
+            return Err(KeyParseError::LegacyShift(s.to_owned()));
+        }
         let mut keys = Vec::new();
         let mut rest = s;
         while let Some(c) = rest.chars().next() {
@@ -444,6 +454,19 @@ mod tests {
             "<>".parse::<KeySequence>(),
             Err(KeyParseError::EmptyName("<>".to_owned()))
         );
+    }
+
+    #[test]
+    fn key_sequence_rejects_legacy_shift_with_lowercase_letter() {
+        assert_eq!(
+            "<Shift+n>".parse::<KeySequence>(),
+            Err(KeyParseError::LegacyShift("<Shift+n>".to_owned()))
+        );
+    }
+
+    #[test]
+    fn key_sequence_accepts_shift_with_uppercase_letter() {
+        assert_eq!(seq("<Shift+N>"), ["Shift+N"]);
     }
 
     #[test]
