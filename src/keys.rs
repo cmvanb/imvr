@@ -115,6 +115,41 @@ impl FromStr for KeySequence {
     }
 }
 
+/// imv's built-in binds as (keys, commands) in bind syntax, in the order
+/// imv adds them. Not loaded when `suppress_default_binds` is set.
+pub const DEFAULT_BINDS: &[(&str, &str)] = &[
+    ("q", "quit"),
+    ("<Left>", "prev"),
+    ("<bracketleft>", "prev"),
+    ("<Right>", "next"),
+    ("<bracketright>", "next"),
+    ("gg", "goto 0"),
+    ("<Shift+G>", "goto -1"),
+    ("j", "pan 0 -50"),
+    ("k", "pan 0 50"),
+    ("h", "pan 50 0"),
+    ("l", "pan -50 0"),
+    ("x", "close"),
+    ("f", "fullscreen"),
+    ("d", "overlay"),
+    ("p", "exec echo $imv_current_file"),
+    ("<Up>", "zoom 1"),
+    ("<Shift+plus>", "zoom 1"),
+    ("i", "zoom 1"),
+    ("<Down>", "zoom -1"),
+    ("<minus>", "zoom -1"),
+    ("o", "zoom -1"),
+    ("c", "center"),
+    ("s", "scaling next"),
+    ("<Shift+S>", "upscaling next"),
+    ("a", "zoom actual"),
+    ("r", "reset"),
+    ("<period>", "next_frame"),
+    ("<space>", "toggle_playing"),
+    ("t", "slideshow +1"),
+    ("<Shift+T>", "slideshow -1"),
+];
+
 /// A bind that cannot be added because it overlaps an existing one.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("key combination conflicts with existing bind")]
@@ -150,6 +185,18 @@ impl Binds {
     /// An empty table with no binds.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A table holding imv's built-in binds, [`DEFAULT_BINDS`].
+    pub fn with_defaults() -> Self {
+        let mut binds = Self::new();
+        for (keys, commands) in DEFAULT_BINDS {
+            // The table is fixed and conflict-free; a test asserts that.
+            if let Ok(keys) = keys.parse() {
+                let _ = binds.bind(&keys, commands);
+            }
+        }
+        binds
     }
 
     /// Binds `keys` to `commands`, replacing any commands already bound to
@@ -413,6 +460,46 @@ mod tests {
         let mut b = binds(&[("q", "quit"), ("gg", "goto 0")]);
         b.clear();
         assert_eq!(b.handle_key("q"), KeyMatch::None);
+    }
+
+    #[test]
+    fn defaults_all_parse_and_bind_without_conflict() {
+        let mut b = Binds::new();
+        for (k, c) in DEFAULT_BINDS {
+            assert_eq!(b.bind(&keys(k), c), Ok(()), "{k}");
+        }
+    }
+
+    #[test]
+    fn defaults_bind_shift_g_to_last_image() {
+        let mut b = Binds::with_defaults();
+        assert_eq!(press(&mut b, "Shift+G"), Some(vec!["goto -1".to_owned()]));
+    }
+
+    #[test]
+    fn defaults_bind_gg_to_first_image() {
+        let mut b = Binds::with_defaults();
+        b.handle_key("g");
+        assert_eq!(press(&mut b, "g"), Some(vec!["goto 0".to_owned()]));
+    }
+
+    #[test]
+    fn defaults_match_imv_bind_table() {
+        let mut b = Binds::with_defaults();
+        let got: Vec<_> = ["q", "Left", "bracketright", "Shift+plus", "minus", "space"]
+            .iter()
+            .map(|k| press(&mut b, k))
+            .collect();
+        let want = [
+            "quit",
+            "prev",
+            "next",
+            "zoom 1",
+            "zoom -1",
+            "toggle_playing",
+        ]
+        .map(|c| Some(vec![c.to_owned()]));
+        assert_eq!(got, want);
     }
 
     #[test]
