@@ -1,4 +1,4 @@
-//! imvr is an image viewer for Wayland, ported from imv.
+//! imvr is an image viewer for Wayland.
 
 pub mod app;
 pub mod cli;

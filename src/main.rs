@@ -9,12 +9,10 @@ use imvr::playlist::{self, Playlist, Recursion, StdinRole};
 const HELP: &str = concat!(
     "imvr ",
     env!("CARGO_PKG_VERSION"),
-    "\nAn image viewer for Wayland, ported from imv. See README.md and docs/ in the source for usage.\n\n",
+    "\nAn image viewer for Wayland. See README.md and docs/ in the source for usage.\n\n",
     "imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]\n",
     "     [-s none|shrink|full|crop] [-t seconds] [-u linear|nearest_neighbour]\n",
-    "     [-w title] [-W width] [-H height] [paths...]\n\n",
-    "imvr is published under the MIT license, as is imv,\n",
-    "which can be found at https://sr.ht/~exec64/imv\n",
+    "     [-w title] [-W width] [-H height] [paths...]\n",
 );
 
 fn main() -> ExitCode {
