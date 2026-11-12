@@ -16,6 +16,9 @@ pub enum IpcError {
     /// The socket could not be created at `path`.
     #[error("Failed to bind {}: {source}", path.display())]
     Bind { path: PathBuf, source: io::Error },
+    /// Another live server already listens at `path`.
+    #[error("Another instance already listens on {}", path.display())]
+    InUse { path: PathBuf },
     /// The server thread could not be started.
     #[error("Failed to start IPC thread: {0}")]
     Spawn(io::Error),
@@ -56,10 +59,7 @@ impl Server {
     /// process, and returns the server with a calloop channel that yields
     /// each received command with trailing whitespace removed.
     pub fn bind(path: &Path) -> Result<(Server, Channel<String>), IpcError> {
-        let listener = bind_listener(path).map_err(|source| IpcError::Bind {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let listener = bind_listener(path)?;
         let (sender, channel) = channel::channel();
         let stopped = Arc::new(AtomicBool::new(false));
         let thread_stopped = Arc::clone(&stopped);
@@ -77,13 +77,22 @@ impl Server {
     }
 }
 
-fn bind_listener(path: &Path) -> io::Result<UnixListener> {
+fn bind_listener(path: &Path) -> Result<UnixListener, IpcError> {
+    let bind_error = |source| IpcError::Bind {
+        path: path.to_path_buf(),
+        source,
+    };
     match UnixListener::bind(path) {
         Err(err) if err.kind() == io::ErrorKind::AddrInUse => {
-            fs::remove_file(path)?;
-            UnixListener::bind(path)
+            if UnixStream::connect(path).is_ok() {
+                return Err(IpcError::InUse {
+                    path: path.to_path_buf(),
+                });
+            }
+            fs::remove_file(path).map_err(bind_error)?;
+            UnixListener::bind(path).map_err(bind_error)
         }
-        result => result,
+        result => result.map_err(bind_error),
     }
 }
 
@@ -240,6 +249,16 @@ mod tests {
         assert!(path.exists());
 
         let (_server, channel) = Server::bind(&path).unwrap();
+        send(&path, "next").unwrap();
+        assert_eq!(recv(&channel), "next");
+    }
+
+    #[test]
+    fn bind_leaves_live_socket_to_its_server() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+
+        let err = Server::bind(&path).unwrap_err();
+        assert!(matches!(err, IpcError::InUse { .. }), "{err:?}");
         send(&path, "next").unwrap();
         assert_eq!(recv(&channel), "next");
     }
