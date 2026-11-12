@@ -219,7 +219,8 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
     decode(bytes, None)
 }
 
-/// `path` resolves files an SVG references by relative path.
+/// `path` resolves files an SVG references by relative path, and its
+/// extension names formats that carry no signature, such as TGA.
 fn decode(bytes: &[u8], path: Option<&Path>) -> Result<Image, ImageError> {
     let cursor = || io::Cursor::new(bytes);
     match ::image::guess_format(bytes) {
@@ -249,8 +250,18 @@ fn decode(bytes: &[u8], path: Option<&Path>) -> Result<Image, ImageError> {
         Err(_) if is_heif(bytes) => heif(bytes),
         Err(_) if is_jpeg_xl(bytes) => jpeg_xl(bytes),
         Err(_) if looks_like_svg(bytes) => svg(bytes, path.and_then(Path::parent)),
+        Err(_) if has_extension(path, "tga") => {
+            let mut reader = ImageReader::with_format(cursor(), ImageFormat::Tga);
+            reader.no_limits();
+            still(reader.into_decoder()?)
+        }
         Err(_) => Err(ImageError::Unsupported),
     }
+}
+
+fn has_extension(path: Option<&Path>, extension: &str) -> bool {
+    path.and_then(Path::extension)
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }
 
 /// HEIF, HEIC, and AVIF share the HEIF container.
@@ -532,6 +543,16 @@ mod tests {
     fn avif_decodes() {
         let bytes = heif_bytes(libheif_rs::CompressionFormat::Av1);
         assert_red_left_blue_right(&decode_bytes(&bytes).unwrap());
+    }
+
+    #[test]
+    fn tga_file_is_recognized_by_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "a.tga", &red_then_blue(), ImageFormat::Tga);
+
+        let image = decode_file(&path).unwrap();
+
+        assert_eq!(image.frames()[0].bitmap.pixels(), [RED, BLUE].concat());
     }
 
     fn two_frame_gif() -> Vec<u8> {
