@@ -1,5 +1,6 @@
 //! imvr is an image viewer for Wayland, ported from imv.
 
+pub mod app;
 pub mod cli;
 pub mod command;
 pub mod config;
