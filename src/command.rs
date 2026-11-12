@@ -1,4 +1,4 @@
-//! Command-line parsing for imv commands, aliases, and command lists.
+//! Command-line parsing for commands, aliases, and command lists.
 
 use std::str::FromStr;
 
@@ -6,8 +6,7 @@ use thiserror::Error;
 
 use crate::types::{Background, ParseError, ScalingMode, Upscaling};
 
-/// Splits a command list on each `;` outside quotes, as imv does for bind
-/// values. Pieces keep their raw text, quotes and surrounding spaces
+/// Splits a command list, such as a bind value, on each `;` outside quotes. Pieces keep their raw text, quotes and surrounding spaces
 /// included. A trailing `;` adds no empty piece.
 pub fn split_commands(list: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
@@ -19,7 +18,7 @@ pub fn split_commands(list: &str) -> Vec<&str> {
         match c {
             '"' if !single => double = !double,
             '\'' if !double => single = !single,
-            // imv skips any escaped character, even inside single quotes.
+            // A backslash escapes any character, even inside single quotes.
             '\\' => {
                 chars.next();
             }
@@ -91,10 +90,10 @@ fn scan(command: &str) -> Result<Vec<Token>, CommandError> {
     Ok(tokens)
 }
 
-/// One imv command with its arguments checked and typed.
+/// One command with its arguments checked and typed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    /// Quit imv.
+    /// Quit the viewer.
     Quit,
     /// Toggle fullscreen.
     Fullscreen,
@@ -146,12 +145,12 @@ pub enum Command {
         /// [`crate::expand::expand_words`] to get the paths.
         paths: String,
     },
-    /// Run this text with `sh -c`, with imv's variables from
+    /// Run this text with `sh -c`, with the viewer's variables from
     /// [`crate::expand::Snapshot::vars`] in the environment.
     Exec(String),
     /// Bind a key sequence to a command list.
     Bind {
-        /// The key sequence, in imv(5) bind syntax.
+        /// The key sequence, in bind syntax, parsed by [`crate::keys::KeySequence`].
         keys: String,
         /// The raw command list; split it with [`split_commands`].
         commands: String,
@@ -190,8 +189,8 @@ pub enum Slideshow {
 
 impl Slideshow {
     /// The duration that results from applying this change to `current`.
-    /// Like imv, an adjustment drops the fraction of `current` first and
-    /// never goes below zero.
+    /// An adjustment drops the fraction of `current` first and never goes
+    /// below zero.
     pub fn apply(self, current: f64) -> f64 {
         match self {
             Self::Adjust(seconds) => (current as i64).saturating_add(seconds).max(0) as f64,
@@ -219,7 +218,7 @@ pub enum Rotate {
     By(f64),
 }
 
-/// The axis `flip` mirrors across, named as imv names it.
+/// The axis `flip` mirrors across.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Axis {
     /// Mirror left to right.
@@ -363,7 +362,7 @@ const BUILTIN_ALIASES: [(&str, &str); 11] = [
     ("scaling_method", "scaling"),
 ];
 
-/// Parses commands, resolving imv's built-in aliases and user aliases.
+/// Parses commands, resolving built-in aliases and user aliases.
 #[derive(Debug, Clone)]
 pub struct Parser {
     aliases: Vec<(String, String)>,
@@ -376,7 +375,7 @@ impl Default for Parser {
 }
 
 impl Parser {
-    /// A parser that knows imv's built-in aliases.
+    /// A parser that knows the built-in aliases.
     pub fn new() -> Self {
         let aliases = BUILTIN_ALIASES
             .iter()
