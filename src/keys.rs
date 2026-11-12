@@ -159,7 +159,7 @@ pub struct BindConflict;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyMatch<'a> {
     /// No bind starts with the keys typed so far; the input was reset.
-    None,
+    NoMatch,
     /// The keys typed so far start one or more binds.
     Partial,
     /// The keys typed so far complete a bind; run these commands in order.
@@ -259,6 +259,7 @@ impl Binds {
 
     /// Feeds one key description, as from [`describe_key`], to the
     /// sequence being typed.
+    ///
     /// A second Escape in a row abandons the sequence instead of being
     /// matched, as imv does.
     pub fn handle_key(&mut self, key: &str) -> KeyMatch<'_> {
@@ -266,7 +267,7 @@ impl Binds {
         if escape && self.aborting_sequence {
             self.aborting_sequence = false;
             self.input.clear();
-            return KeyMatch::None;
+            return KeyMatch::NoMatch;
         }
         self.aborting_sequence = escape;
         self.input.push(key.to_owned());
@@ -276,7 +277,7 @@ impl Binds {
                 Some(child) => node = child,
                 None => {
                     self.input.clear();
-                    return KeyMatch::None;
+                    return KeyMatch::NoMatch;
                 }
             }
         }
@@ -329,7 +330,7 @@ mod tests {
     fn press(binds: &mut Binds, key: &str) -> Option<Vec<String>> {
         match binds.handle_key(key) {
             KeyMatch::Commands(c) => Some(c.to_vec()),
-            KeyMatch::Partial | KeyMatch::None => None,
+            KeyMatch::Partial | KeyMatch::NoMatch => None,
         }
     }
 
@@ -363,7 +364,7 @@ mod tests {
     #[test]
     fn unbound_key_is_no_match() {
         let mut b = binds(&[("gg", "goto 0")]);
-        assert_eq!(b.handle_key("x"), KeyMatch::None);
+        assert_eq!(b.handle_key("x"), KeyMatch::NoMatch);
     }
 
     #[test]
@@ -428,7 +429,7 @@ mod tests {
     fn second_escape_in_a_row_aborts_instead_of_matching() {
         let mut b = binds(&[("<Escape>", "quit")]);
         b.handle_key("Escape");
-        assert_eq!(b.handle_key("Escape"), KeyMatch::None);
+        assert_eq!(b.handle_key("Escape"), KeyMatch::NoMatch);
     }
 
     #[test]
@@ -459,7 +460,7 @@ mod tests {
     fn clear_removes_every_bind() {
         let mut b = binds(&[("q", "quit"), ("gg", "goto 0")]);
         b.clear();
-        assert_eq!(b.handle_key("q"), KeyMatch::None);
+        assert_eq!(b.handle_key("q"), KeyMatch::NoMatch);
     }
 
     #[test]
