@@ -159,6 +159,28 @@ impl Playlist {
         self.changed = previous != self.current;
     }
 
+    /// Selects an entry by the `goto` command's index: 1 is the first entry,
+    /// -1 the last, 0 the first. Out-of-range indices clamp to either end.
+    pub fn goto(&mut self, index: i64) {
+        self.select(if index > 0 { index - 1 } else { index });
+    }
+
+    fn select(&mut self, index: i64) {
+        let len = self.entries.len() as i64;
+        if len == 0 {
+            return;
+        }
+        let index = if index < 0 { index + len } else { index }.clamp(0, len - 1) as usize;
+        let previous = self.current;
+        self.current = index;
+        self.changed = previous != index;
+        self.direction = if index >= previous {
+            Direction::Forward
+        } else {
+            Direction::Backward
+        };
+    }
+
     /// Reports whether navigation ever wrapped past either end, which ends
     /// the app when `loop_input` is off.
     pub fn wrapped(&self) -> bool {
@@ -376,5 +398,67 @@ mod tests {
 
         assert_eq!(playlist.current(), None);
         assert!(!playlist.wrapped());
+    }
+
+    #[test]
+    fn goto_positive_index_is_one_based() {
+        let mut playlist = playlist_of(4);
+
+        playlist.goto(2);
+
+        assert_eq!(playlist.index(), 1);
+        assert!(playlist.take_changed());
+    }
+
+    #[test]
+    fn goto_negative_index_selects_from_end() {
+        let mut playlist = playlist_of(4);
+
+        playlist.goto(-1);
+        assert_eq!(playlist.index(), 3);
+
+        playlist.goto(-3);
+        assert_eq!(playlist.index(), 1);
+    }
+
+    #[test]
+    fn goto_zero_selects_the_first_entry() {
+        let mut playlist = playlist_of(4);
+        playlist.goto(3);
+
+        playlist.goto(0);
+
+        assert_eq!(playlist.index(), 0);
+    }
+
+    #[test]
+    fn goto_out_of_range_clamps_to_either_end() {
+        let mut playlist = playlist_of(4);
+
+        playlist.goto(99);
+        assert_eq!(playlist.index(), 3);
+
+        playlist.goto(-99);
+        assert_eq!(playlist.index(), 0);
+        assert!(!playlist.wrapped());
+    }
+
+    #[test]
+    fn goto_the_current_entry_reports_no_change() {
+        let mut playlist = playlist_of(4);
+
+        playlist.goto(1);
+
+        assert!(!playlist.take_changed());
+    }
+
+    #[test]
+    fn goto_on_an_empty_playlist_does_nothing() {
+        let mut playlist = Playlist::new();
+
+        playlist.goto(-1);
+
+        assert_eq!(playlist.current(), None);
+        assert!(!playlist.take_changed());
     }
 }
