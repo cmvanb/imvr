@@ -47,6 +47,10 @@ impl<K: Copy + Eq> KeyRepeat<K> {
         }
     }
 
+    pub fn leave(&mut self) {
+        self.held = None;
+    }
+
     pub fn poll(&mut self, now: Instant) -> Option<K> {
         let RepeatRate::Enabled { interval, .. } = self.rate else {
             return None;
@@ -100,6 +104,15 @@ mod tests {
         let mut r = repeat();
         r.press(36, true, t0);
         r.release(36);
+        assert_eq!(r.poll(t0 + Duration::from_secs(60)), None);
+    }
+
+    #[test]
+    fn losing_focus_while_key_is_held_stops_repeat() {
+        let t0 = Instant::now();
+        let mut r = repeat();
+        r.press(36, true, t0);
+        r.leave();
         assert_eq!(r.poll(t0 + Duration::from_secs(60)), None);
     }
 }
