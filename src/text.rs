@@ -98,6 +98,50 @@ pub fn draw_overlay(canvas: &mut Canvas, font: &Font, overlay: &Overlay, ui_scal
     }
 }
 
+/// Draws the `:` command console: a bar along the bottom of the window
+/// showing `:` and `input`, with a block cursor before byte `cursor`.
+pub fn draw_console(canvas: &mut Canvas, font: &Font, input: &str, cursor: usize, ui_scale: u32) {
+    let face = font.at_scale(ui_scale);
+    let height = (f64::from(font.size * ui_scale) * 1.2) as i64;
+    let padding = i64::from(PADDING * ui_scale);
+    let top = i64::from(canvas.height()) - height - padding;
+    let black = Rgb::default();
+    let white = Rgb {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    canvas.blend_rect(
+        0,
+        top,
+        i64::from(canvas.width()),
+        height + padding,
+        black,
+        191,
+    );
+
+    let cursor = (0..=cursor.min(input.len()))
+        .rev()
+        .find(|&i| input.is_char_boundary(i))
+        .unwrap_or(0);
+    let (before, after) = input.split_at(cursor);
+    let mut x = face.draw_line(canvas, 0.0, top, ":", white, 255);
+    x += face.draw_line(canvas, x, top, before, white, 255);
+    let cell = face.advance(CURSOR);
+    canvas.blend_rect(
+        x.round() as i64,
+        top,
+        cell.round() as i64,
+        face.line_height as i64,
+        white,
+        128,
+    );
+    face.draw_line(canvas, x, top, after, white, 255);
+}
+
+/// The block character imv draws as the console cursor.
+const CURSOR: char = '\u{2588}';
+
 /// Space below the overlay text, and below the console line, in pixels at
 /// scale 1.
 const PADDING: u32 = 5;
@@ -144,6 +188,12 @@ impl Font {
             ascent: scaled.ascent(),
             line_height: (scaled.ascent() - scaled.descent()).ceil() as usize,
         }
+    }
+
+    /// Advance width of `c` in pixels at `ui_scale`.
+    #[cfg(test)]
+    fn advance_px(&self, ui_scale: u32, c: char) -> f32 {
+        self.at_scale(ui_scale).advance(c)
     }
 
     /// Height of one line of text in pixels at `ui_scale`.
@@ -209,6 +259,12 @@ struct Face<'a> {
 }
 
 impl Face<'_> {
+    /// Advance width of `c` in pixels.
+    fn advance(&self, c: char) -> f32 {
+        let scaled = self.font.as_scaled(self.scale);
+        scaled.h_advance(scaled.glyph_id(c))
+    }
+
     /// Draws one line of `text` with its top-left corner at `x`, `top` and
     /// returns its advance width.
     fn draw_line(
@@ -483,5 +539,32 @@ mod tests {
         let lh = font.line_height(1);
         let lines = [brightest(&frame, 0..lh), brightest(&frame, lh..2 * lh)];
         assert_eq!(lines, [0, 255]);
+    }
+
+    #[test]
+    fn console_bar_spans_width_at_bottom() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_console(c, &font, "", 0, 1));
+        let grey = Rgb {
+            r: 64,
+            g: 64,
+            b: 64,
+        };
+        // 24 points times 1.2, truncated, plus the padding.
+        let mut expected = vec![WHITE; 100 - 33];
+        expected.resize(100, grey);
+        assert_eq!(right_edge(&frame), expected);
+    }
+
+    #[test]
+    fn console_cursor_is_half_white_after_text_before_it() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_console(c, &font, "aa", 1, 1));
+        let cell = font.advance_px(1, 'a');
+        let cursor_x = font.advance_px(1, ':') + cell;
+        // Above the x-height, where `a` leaves the bar bare.
+        let top_of_line = 100 - 33 + 1;
+        let probe = |x: f32| at(&frame, (x + cell / 2.0) as usize, top_of_line).r;
+        assert_eq!([probe(cursor_x - cell), probe(cursor_x)], [64, 160]);
     }
 }
