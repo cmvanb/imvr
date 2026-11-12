@@ -1,14 +1,16 @@
 //! Image decoding and background loading.
 
 use std::io;
-use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::panic::{self, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use ::image::codecs::gif::GifDecoder;
 use ::image::codecs::png::PngDecoder;
 use ::image::codecs::webp::WebPDecoder;
 use ::image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use calloop::channel::{Channel, Sender};
 use jxl_oxide::{JxlImage, PixelFormat};
 use resvg::tiny_skia;
 use resvg::usvg::{self, fontdb};
@@ -28,6 +30,9 @@ pub enum ImageError {
     /// The data looks like a supported format but is malformed.
     #[error("cannot decode image: {0}")]
     Decode(Box<dyn std::error::Error + Send + Sync>),
+    /// A newer [`Loader::request`] replaced this one before it started.
+    #[error("load superseded by a newer request")]
+    Superseded,
 }
 
 impl From<::image::ImageError> for ImageError {
@@ -43,6 +48,7 @@ impl From<::image::ImageError> for ImageError {
 /// One frame of an image and how long it stays on screen.
 #[derive(Debug, Clone)]
 pub struct Frame {
+    /// The frame's pixels, already oriented.
     pub bitmap: Bitmap,
     /// Display time before the next frame; zero for a still image.
     pub delay: Duration,
@@ -67,6 +73,138 @@ impl Image {
     /// The frames in display order; never empty.
     pub fn frames(&self) -> &[Frame] {
         &self.frames
+    }
+}
+
+/// Where the loader reads an image from.
+#[derive(Debug, Clone)]
+pub enum Source {
+    /// A file on disk.
+    File(PathBuf),
+    /// Data already in memory, such as the bytes read from stdin.
+    Memory(Arc<[u8]>),
+}
+
+impl Source {
+    fn decode(&self) -> Result<Image, ImageError> {
+        match self {
+            Self::File(path) => decode_file(path),
+            Self::Memory(bytes) => decode_bytes(bytes),
+        }
+    }
+}
+
+/// Identifies one [`Loader::request`]; compare it with the latest request
+/// to drop results for images the user already moved past.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RequestId(u64);
+
+/// The outcome of one load request.
+#[derive(Debug)]
+pub struct Loaded {
+    /// The request this answers.
+    pub id: RequestId,
+    /// The decoded image, or why it could not be loaded.
+    pub result: Result<Image, ImageError>,
+}
+
+/// Decodes images on a background thread, one at a time.
+///
+/// Each request yields exactly one [`Loaded`] on the channel returned by
+/// [`Loader::spawn`]. A request that is still waiting when a newer one
+/// arrives is dropped and yields [`ImageError::Superseded`], so rapid
+/// navigation queues at most one decode behind the running one.
+pub struct Loader {
+    shared: Arc<Shared>,
+    results: Sender<Loaded>,
+    next_id: u64,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    pending: Option<(RequestId, Source)>,
+    stopped: bool,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Loader {
+    /// Starts the worker thread. Poll the returned channel or insert it
+    /// into a calloop event loop to receive results.
+    pub fn spawn() -> io::Result<(Self, Channel<Loaded>)> {
+        let (results, channel) = calloop::channel::channel();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State::default()),
+            wake: Condvar::new(),
+        });
+        let worker = (Arc::clone(&shared), results.clone());
+        std::thread::Builder::new()
+            .name("image-loader".to_owned())
+            .spawn(move || work(&worker.0, &worker.1))?;
+        let loader = Self {
+            shared,
+            results,
+            next_id: 0,
+        };
+        Ok((loader, channel))
+    }
+
+    /// Queues `source` for decoding without blocking, replacing any request
+    /// that has not started yet.
+    pub fn request(&mut self, source: Source) -> RequestId {
+        let id = RequestId(self.next_id);
+        self.next_id += 1;
+        let replaced = self.shared.lock().pending.replace((id, source));
+        self.shared.wake.notify_one();
+        if let Some((old, _)) = replaced {
+            let _ = self.results.send(Loaded {
+                id: old,
+                result: Err(ImageError::Superseded),
+            });
+        }
+        id
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        self.shared.lock().stopped = true;
+        self.shared.wake.notify_one();
+    }
+}
+
+fn work(shared: &Shared, results: &Sender<Loaded>) {
+    loop {
+        let (id, source) = {
+            let mut state = shared.lock();
+            loop {
+                if state.stopped {
+                    return;
+                }
+                if let Some(job) = state.pending.take() {
+                    break job;
+                }
+                state = shared
+                    .wake
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        };
+        // A decoder bug must not kill the worker and stall every later load.
+        let result = panic::catch_unwind(AssertUnwindSafe(|| source.decode()))
+            .unwrap_or_else(|_| Err(ImageError::Decode("decoder panicked".into())));
+        if results.send(Loaded { id, result }).is_err() {
+            return;
+        }
     }
 }
 
@@ -242,6 +380,7 @@ mod tests {
     use image::codecs::gif::GifEncoder;
     use image::codecs::png::PngEncoder;
     use image::{Delay, ImageEncoder, ImageFormat, Rgba, RgbaImage};
+    use std::io::Write;
     use std::path::PathBuf;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
@@ -387,6 +526,72 @@ mod tests {
         assert_eq!(bitmap.pixels(), [RED, BLUE].concat());
     }
 
+    fn png_bytes() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        red_then_blue()
+            .write_to(&mut io::Cursor::new(&mut bytes), ImageFormat::Png)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn loader_delivers_one_tagged_result_per_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "a.png", &red_then_blue(), ImageFormat::Png);
+        let (mut loader, results) = Loader::spawn().unwrap();
+
+        let image_id = loader.request(Source::File(path));
+        let first = results.recv().unwrap();
+        let missing_id = loader.request(Source::File(dir.path().join("missing")));
+        let second = results.recv().unwrap();
+
+        assert_eq!(first.id, image_id);
+        assert_eq!(first.result.unwrap().frames()[0].bitmap.width(), 2);
+        assert_eq!(second.id, missing_id);
+        assert!(matches!(second.result, Err(ImageError::Io(_))));
+        assert_ne!(image_id, missing_id);
+    }
+
+    #[test]
+    fn loader_decodes_in_memory_data() {
+        let (mut loader, results) = Loader::spawn().unwrap();
+
+        let id = loader.request(Source::Memory(Arc::from(png_bytes())));
+
+        let loaded = results.recv().unwrap();
+        assert_eq!(loaded.id, id);
+        assert!(loaded.result.is_ok());
+    }
+
+    #[test]
+    fn newer_request_supersedes_one_still_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("slow.png");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let (mut loader, results) = Loader::spawn().unwrap();
+
+        let busy = loader.request(Source::File(fifo.clone()));
+        // Opening the FIFO for writing returns once the worker opened it for
+        // reading; the worker then blocks until the writer closes it.
+        let mut writer = std::fs::File::create(&fifo).unwrap();
+        let waiting = loader.request(Source::Memory(Arc::from(png_bytes())));
+        let latest = loader.request(Source::Memory(Arc::from(png_bytes())));
+        writer.write_all(&png_bytes()).unwrap();
+        drop(writer);
+
+        let mut outcomes: Vec<(RequestId, bool)> = (0..3)
+            .map(|_| results.recv().unwrap())
+            .map(|l| (l.id, matches!(l.result, Err(ImageError::Superseded))))
+            .collect();
+        outcomes.sort_by_key(|(id, _)| id.0);
+        assert_eq!(outcomes, [(busy, false), (waiting, true), (latest, false)]);
+        assert!(results.try_recv().is_err());
+    }
+
     #[test]
     fn unknown_data_is_unsupported() {
         let result = decode_bytes(b"just some text, not an image");
@@ -405,10 +610,7 @@ mod tests {
 
     #[test]
     fn truncated_png_is_a_decode_error() {
-        let mut bytes = Vec::new();
-        red_then_blue()
-            .write_to(&mut io::Cursor::new(&mut bytes), ImageFormat::Png)
-            .unwrap();
+        let mut bytes = png_bytes();
         bytes.truncate(bytes.len() / 2);
 
         let result = decode_bytes(&bytes);
