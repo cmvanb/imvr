@@ -11,7 +11,7 @@ msg=$(readlink -f "$(command -v "${2:-$(dirname "$bin")/imvr-msg}")")
 failures=0
 work=$e2e_root/features
 rm -rf "$work"
-mkdir -p "$work/imgs" "$work/split" "$work/anim"
+mkdir -p "$work/imgs" "$work/split" "$work/anim" "$work/formats" "$work/svg"
 
 colors=(red lime blue white yellow)
 for i in "${!colors[@]}"; do
@@ -19,6 +19,10 @@ for i in "${!colors[@]}"; do
 done
 magick -size 32x64 xc:red -size 32x64 xc:blue +append "$work/split/split.png"
 magick -delay 50 -size 64x64 xc:red xc:blue -loop 0 "$work/anim/anim.gif"
+for format in heic avif tga; do
+    magick -size 64x64 xc:blue "$work/formats/b.$format"
+done
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="2" height="4" fill="red"/><rect x="2" width="2" height="4" fill="blue"/></svg>' > "$work/svg/split.svg"
 printf '[options]\n' > "$work/config"
 
 e2e_start_sway || exit 2
@@ -179,6 +183,25 @@ check "rotate by 180 turns back" "$(pixel 300 400)" '^255 0 0$'
 magick -size 64x64 xc:lime "$work/split/split.png"
 sleep 2
 check "changed file reloads" "$(pixel 640 400)" '^0 255 0$'
+stop
+
+for format in heic avif tga; do
+    launch "$work/formats" -f "b.$format"
+    check "$format image is drawn" "$(pixel 640 400)" '^[0-9] [0-9]{1,2} 2[3-5][0-9]$'
+    stop
+done
+
+# Counts pixels in a 120 pixel strip across the middle row that are neither
+# pure red nor pure blue.
+blended() {
+    WAYLAND_DISPLAY=$display grim -g "580,400 120x1" -t ppm - | tail -c 360 | od -An -v -tu1 -w3 \
+        | awk '!(($1 == 255 && $2 == 0 && $3 == 0) || ($1 == 0 && $2 == 0 && $3 == 255))' | wc -l
+}
+
+launch "$work/svg" -f split.svg
+check "enlarged SVG edge stays sharp" "$(blended)" '^[0-2]$'
+send zoom 30
+check "zoomed SVG edge stays sharp" "$(blended)" '^[0-2]$'
 stop
 
 launch "$work/anim" -f anim.gif
