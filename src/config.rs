@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use thiserror::Error;
 
@@ -189,7 +190,27 @@ pub struct Config {
     pub binds: Vec<(String, String)>,
 }
 
+/// A config file that cannot be read.
+#[derive(Debug, Error)]
+#[error("unable to open config file: {}", path.display())]
+pub struct LoadError {
+    /// The path that failed.
+    pub path: PathBuf,
+    /// Why it failed.
+    pub source: io::Error,
+}
+
 impl Config {
+    /// Reads and parses the config file at `path`. Bytes that are not
+    /// UTF-8 become U+FFFD.
+    pub fn load(path: &Path) -> Result<Self, LoadError> {
+        let bytes = fs::read(path).map_err(|source| LoadError {
+            path: path.to_owned(),
+            source,
+        })?;
+        Ok(Self::parse(&String::from_utf8_lossy(&bytes)))
+    }
+
     /// Parses config text with imv's ini dialect (inih defaults): `;` and
     /// `#` start comment lines, ` ;` starts an inline comment, `=` or `:`
     /// separates name and value, and an indented line continues the
@@ -735,6 +756,22 @@ mod tests {
              suppress_default_binds = false\n",
         );
         assert!(config.options.suppress_default_binds);
+    }
+
+    #[test]
+    fn load_parses_the_file_at_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config");
+        std::fs::write(&path, b"[binds]\nx = close \xff\n").unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.binds, pairs(&[("x", "close \u{fffd}")]));
+    }
+
+    #[test]
+    fn load_reports_unreadable_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing");
+        assert_eq!(Config::load(&path).unwrap_err().path, path);
     }
 
     #[test]
