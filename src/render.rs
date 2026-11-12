@@ -116,6 +116,39 @@ impl Level {
     fn texel(&self, x: usize, y: usize) -> [f32; 4] {
         self.texels[y * self.width + x].map(f32::from)
     }
+
+    /// The next mip level, each texel the average of a 2x2 block, or `None`
+    /// at 1x1 or empty.
+    fn halve(&self) -> Option<Self> {
+        if self.width * self.height <= 1 {
+            return None;
+        }
+        let width = (self.width / 2).max(1);
+        let height = (self.height / 2).max(1);
+        let mut texels = vec![[0u8; 4]; width * height];
+        texels
+            .par_chunks_mut(width)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let y0 = (2 * y).min(self.height - 1);
+                let y1 = (2 * y + 1).min(self.height - 1);
+                for (x, out) in row.iter_mut().enumerate() {
+                    let x0 = (2 * x).min(self.width - 1);
+                    let x1 = (2 * x + 1).min(self.width - 1);
+                    let block = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+                        .map(|(x, y)| self.texels[y * self.width + x]);
+                    *out = std::array::from_fn(|i| {
+                        let sum: u32 = block.iter().map(|t| u32::from(t[i])).sum();
+                        ((sum + 2) / 4) as u8
+                    });
+                }
+            });
+        Some(Self {
+            width,
+            height,
+            texels,
+        })
+    }
 }
 
 impl Texture {
@@ -135,7 +168,11 @@ impl Texture {
             height: bitmap.height() as usize,
             texels,
         };
-        Self { levels: vec![base] }
+        let mut levels = vec![base];
+        while let Some(next) = levels.last().and_then(Level::halve) {
+            levels.push(next);
+        }
+        Self { levels }
     }
 
     /// The image size in pixels.
@@ -250,6 +287,73 @@ fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
     }
 }
 
+/// How texels are fetched for one frame, chosen from the mip level of detail.
+enum Sampler<'a> {
+    Nearest(&'a Level),
+    Bilinear(&'a Level),
+    /// Blends bilinear samples from two mip levels by `t`.
+    Trilinear {
+        fine: MipLevel<'a>,
+        coarse: MipLevel<'a>,
+        t: f32,
+    },
+}
+
+/// A mip level with the factors that convert base-level texel coordinates
+/// into its own.
+#[derive(Clone, Copy)]
+struct MipLevel<'a> {
+    level: &'a Level,
+    scale_x: f64,
+    scale_y: f64,
+}
+
+impl MipLevel<'_> {
+    fn sample(&self, u: f64, v: f64) -> [f32; 4] {
+        sample_bilinear(self.level, u * self.scale_x, v * self.scale_y)
+    }
+}
+
+impl<'a> Sampler<'a> {
+    fn new(texture: &'a Texture, texels_per_pixel: f64, upscaling: Upscaling) -> Self {
+        let lod = texels_per_pixel.log2();
+        let base = &texture.levels[0];
+        if lod <= 0.0 {
+            return match upscaling {
+                Upscaling::Linear => Self::Bilinear(base),
+                Upscaling::NearestNeighbour => Self::Nearest(base),
+            };
+        }
+        let last = texture.levels.len() - 1;
+        let index = (lod.floor() as usize).min(last);
+        let level = |i: usize| {
+            let level = &texture.levels[i];
+            MipLevel {
+                level,
+                scale_x: level.width as f64 / base.width as f64,
+                scale_y: level.height as f64 / base.height as f64,
+            }
+        };
+        Self::Trilinear {
+            fine: level(index),
+            coarse: level((index + 1).min(last)),
+            t: (lod - lod.floor()).min(1.0) as f32,
+        }
+    }
+
+    fn sample(&self, u: f64, v: f64) -> [f32; 4] {
+        match *self {
+            Self::Nearest(level) => sample_nearest(level, u, v),
+            Self::Bilinear(level) => sample_bilinear(level, u, v),
+            Self::Trilinear { fine, coarse, t } => lerp(fine.sample(u, v), coarse.sample(u, v), t),
+        }
+    }
+}
+
+fn lerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
 fn sample_nearest(level: &Level, u: f64, v: f64) -> [f32; 4] {
     let x = (u.floor().max(0.0) as usize).min(level.width - 1);
     let y = (v.floor().max(0.0) as usize).min(level.height - 1);
@@ -259,7 +363,6 @@ fn sample_nearest(level: &Level, u: f64, v: f64) -> [f32; 4] {
 fn sample_bilinear(level: &Level, u: f64, v: f64) -> [f32; 4] {
     let (x0, x1, fx) = taps(u - 0.5, level.width);
     let (y0, y1, fy) = taps(v - 0.5, level.height);
-    let lerp = |a: [f32; 4], b: [f32; 4], t: f32| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
     let top = lerp(level.texel(x0, y0), level.texel(x1, y0), fx);
     let bottom = lerp(level.texel(x0, y1), level.texel(x1, y1), fx);
     lerp(top, bottom, fy)
@@ -302,8 +405,8 @@ pub fn draw(
     let Some(placement) = Placement::new(view, texture.size()) else {
         return;
     };
-    let level = &texture.levels[0];
     let (su, sv) = placement.texels_per_pixel;
+    let sampler = Sampler::new(texture, su.max(sv), upscaling);
     let checks = background == Background::Checks;
     let width = canvas.width as usize;
     canvas.rows_mut().for_each(|(y, row)| {
@@ -318,12 +421,7 @@ pub fn draw(
             if checks {
                 px.copy_from_slice(&checker(lx, ly));
             }
-            let (u, v) = (lx * su, ly * sv);
-            let color = match upscaling {
-                Upscaling::Linear => sample_bilinear(level, u, v),
-                Upscaling::NearestNeighbour => sample_nearest(level, u, v),
-            };
-            blend(px, color);
+            blend(px, sampler.sample(lx * su, ly * sv));
         }
     });
 }
@@ -343,6 +441,7 @@ fn pack(color: Rgb) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::ScalingMode;
     use crate::viewport::{Flip, ZoomAnchor};
 
     #[test]
@@ -605,5 +704,50 @@ mod tests {
     #[test]
     fn nearest_neighbour_upscaling_repeats_texels() {
         assert_eq!(upscaled_ramp(Upscaling::NearestNeighbour), [0, 0, 255, 255]);
+    }
+
+    fn downscaled_stripes(upscaling: Upscaling) -> Vec<u8> {
+        let stripes: Vec<Rgb> = (0..48 * 48)
+            .map(|i| {
+                if (i % 48 + i / 48) % 2 == 0 {
+                    WHITE
+                } else {
+                    Rgb::default()
+                }
+            })
+            .collect();
+        let frame = render(
+            Size::new(16, 16),
+            &Texture::new(&bitmap(48, &stripes)),
+            |v| v.rescale(Size::new(48, 48), ScalingMode::Full),
+            Background::Solid(GREY),
+            upscaling,
+        );
+        (0..16 * 16).map(|i| at(&frame, i % 16, i / 16).r).collect()
+    }
+
+    #[test]
+    fn downscaling_averages_fine_detail_instead_of_aliasing() {
+        let reds = downscaled_stripes(Upscaling::Linear);
+        assert!(reds.iter().all(|r| r.abs_diff(128) <= 8), "{reds:?}");
+    }
+
+    #[test]
+    fn downscaling_is_smooth_with_nearest_neighbour_upscaling() {
+        let reds = downscaled_stripes(Upscaling::NearestNeighbour);
+        assert!(reds.iter().all(|r| r.abs_diff(128) <= 8), "{reds:?}");
+    }
+
+    #[test]
+    fn empty_image_draws_only_background() {
+        let empty = Bitmap::new(0, 0, Vec::new()).unwrap();
+        let frame = render(
+            Size::new(2, 2),
+            &Texture::new(&empty),
+            |_| {},
+            Background::Solid(GREY),
+            Upscaling::Linear,
+        );
+        assert_eq!(at(&frame, 1, 1), GREY);
     }
 }
