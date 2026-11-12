@@ -285,6 +285,12 @@ mod tests {
         let path = dir.path().join("imv-1.sock");
         drop(UnixListener::bind(&path).unwrap());
         assert!(path.exists());
+        // A process forked by a concurrent test holds a copy of the listener
+        // until it calls exec, so wait until the socket is really dead.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while UnixStream::connect(&path).is_ok() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
 
         let (_server, channel) = Server::bind(&path).unwrap();
         send(&path, "next").unwrap();
