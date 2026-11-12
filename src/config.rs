@@ -1,4 +1,4 @@
-//! The imv config file: lookup paths, options, aliases, and binds.
+//! The config file: lookup paths, options, aliases, and binds.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ pub struct Font {
     pub size: i32,
 }
 
-/// Every `[options]` setting, holding imv's defaults until set.
+/// Every `[options]` setting, holding defaults until set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
     /// Start fullscreen.
@@ -40,8 +40,8 @@ pub struct Options {
     pub overlay: bool,
     /// Filter used when drawing images larger than actual size.
     pub upscaling_method: Upscaling,
-    /// Load input directories recursively. imv reads this from the
-    /// `recursive` key; the man page's `recursively` is ignored by imv.
+    /// Load input directories recursively, set by the `recursive` key.
+    /// `recursively` is an unknown option.
     pub recursive: bool,
     /// Wrap around after the last image.
     pub loop_input: bool,
@@ -71,7 +71,7 @@ pub struct Options {
     pub overlay_text: String,
     /// Window title template, shell expanded before display.
     pub title_text: String,
-    /// Skip loading imv's default binds.
+    /// Skip loading the default binds.
     pub suppress_default_binds: bool,
 }
 
@@ -113,19 +113,19 @@ impl Default for Options {
     }
 }
 
-/// How imv reacts to a config [`Problem`].
+/// How the viewer reacts to a config [`Problem`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
-    /// imv logs it and starts normally.
+    /// Logged; the viewer starts normally.
     Warning,
-    /// imv logs it, finishes reading the file, then refuses to start.
+    /// Logged; the viewer finishes reading the file, then refuses to start.
     Error,
 }
 
 /// Something wrong in a config file.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Problem {
-    /// An `[options]` name imv does not know.
+    /// An unknown `[options]` name.
     #[error("ignoring unknown option: {0}")]
     UnknownOption(String),
     /// An `[options]` value that does not parse; the option keeps its
@@ -165,7 +165,7 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    /// Whether imv would still start with this problem in its config.
+    /// Whether the viewer still starts with this problem in its config.
     pub fn severity(&self) -> Severity {
         match self.problem {
             Problem::UnknownOption(_) => Severity::Warning,
@@ -179,7 +179,7 @@ impl Diagnostic {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
     /// Problems found while parsing, in file order. Parsing continues past
-    /// each one, as imv does.
+    /// each one.
     pub diagnostics: Vec<Diagnostic>,
     /// The `[options]` settings.
     pub options: Options,
@@ -211,10 +211,10 @@ impl Config {
         Ok(Self::parse(&String::from_utf8_lossy(&bytes)))
     }
 
-    /// Parses config text with imv's ini dialect (inih defaults): `;` and
-    /// `#` start comment lines, ` ;` starts an inline comment, `=` or `:`
-    /// separates name and value, and an indented line continues the
-    /// previous entry with a new value.
+    /// Parses config text as ini (inih defaults): `;` and `#` start comment
+    /// lines, ` ;` starts an inline comment, `=` or `:` separates name and
+    /// value, and an indented line continues the previous entry with a new
+    /// value.
     pub fn parse(text: &str) -> Self {
         let mut parser = Parser::default();
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -279,8 +279,7 @@ impl Parser {
             "options" if name == "suppress_default_binds" => {
                 if parse_bool(value) {
                     self.config.options.suppress_default_binds = true;
-                    // imv clears the bind table here, which drops binds
-                    // read earlier in the file too.
+                    // Clearing here also drops binds read earlier in the file.
                     self.config.binds.clear();
                 }
             }
@@ -398,7 +397,7 @@ fn find_chars_or_comment(s: &str, chars: &str) -> usize {
     s.len()
 }
 
-/// Finds the config file the way imv does: the first readable path among
+/// Finds the config file: the first readable path among
 /// `$imvr_config`, `$XDG_CONFIG_HOME/imvr/config`, `$HOME/.config/imvr/config`,
 /// `$HOME/.imvr_config`, `$HOME/.imvr/config`, `/usr/local/etc/imvr_config`,
 /// and `/etc/imvr_config`. `env` reads an environment variable and
@@ -417,7 +416,7 @@ pub fn find_config_path(
         (None, "/etc/imvr_config"),
     ];
     CANDIDATES.iter().find_map(|&(var, suffix)| {
-        // Like shell expansion in imv, an unset variable expands to nothing.
+        // As in shell expansion, an unset variable expands to nothing.
         let mut path = var.and_then(&env).unwrap_or_default();
         path.push(suffix);
         let path = PathBuf::from(path);
