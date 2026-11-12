@@ -150,6 +150,7 @@ pub fn send(path: &Path, command: &str) -> Result<(), IpcError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
     use std::time::{Duration, Instant};
 
     fn recv(channel: &Channel<String>) -> String {
@@ -261,6 +262,29 @@ mod tests {
         assert!(matches!(err, IpcError::InUse { .. }), "{err:?}");
         send(&path, "next").unwrap();
         assert_eq!(recv(&channel), "next");
+    }
+
+    #[test]
+    fn send_writes_command_and_newline_like_imv_msg() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("imv-1.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        send(&path, "open a b").unwrap();
+        let mut bytes = Vec::new();
+        listener
+            .accept()
+            .unwrap()
+            .0
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"open a b\n");
+    }
+
+    #[test]
+    fn send_without_server_fails_to_connect() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = send(&dir.path().join("imv-1.sock"), "next").unwrap_err();
+        assert!(matches!(err, IpcError::Connect { .. }), "{err:?}");
     }
 
     #[test]
