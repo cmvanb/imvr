@@ -707,9 +707,9 @@ impl App {
             }
             Command::Background(background) => self.options.background = background,
             Command::Bind { keys, commands } => match keys.parse::<KeySequence>() {
-                Ok(keys) => {
-                    if self.binds.bind(&keys, &commands).is_err() {
-                        log(&format!("Bind conflict for {}", keys.keys().concat()));
+                Ok(sequence) => {
+                    if self.binds.bind(&sequence, &commands).is_err() {
+                        log(&format!("Bind conflict for {keys}"));
                     }
                 }
                 Err(err) => log(&err.to_string()),

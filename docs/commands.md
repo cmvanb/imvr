@@ -237,9 +237,8 @@ start, imvr logs `exec failed: <reason>`. See
 Binds a key sequence to one or more commands, as a `[binds]` entry does,
 without the `=`. The commands are the rest of the line, split on `;`.
 A bind that conflicts with an existing bind logs
-`Bind conflict for <keys>` and changes nothing. In that message, the key
-names are joined without `<` and `>`. Keys that fail to parse log the
-reason. See [Keys and default binds](keys.md).
+`Bind conflict for <keys>`, with the keys as given, and changes nothing.
+Keys that fail to parse log the reason. See [Keys and default binds](keys.md).
 
 ### quit
 
