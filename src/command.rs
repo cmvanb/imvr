@@ -146,7 +146,8 @@ pub enum Command {
         /// [`crate::expand::expand_words`] to get the paths.
         paths: String,
     },
-    /// Run this text with `sh -c`, with imv's variables in the environment.
+    /// Run this text with `sh -c`, with imv's variables from
+    /// [`crate::expand::Snapshot::vars`] in the environment.
     Exec(String),
     /// Bind a key sequence to a command list.
     Bind {
@@ -437,7 +438,7 @@ where
 }
 
 /// A command that cannot be run.
-#[derive(Debug, Clone, PartialEq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CommandError {
     /// The command text holds no command name.
     #[error("empty command")]
