@@ -185,6 +185,25 @@ mod tests {
     }
 
     #[test]
+    fn server_yields_commands_from_successive_connections_in_order() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        for command in ["next", "prev", "goto 1"] {
+            send(&path, command).unwrap();
+            assert_eq!(recv(&channel), command);
+        }
+    }
+
+    #[test]
+    fn idle_connection_does_not_block_other_clients() {
+        let (_dir, path, _server, channel) = bind_in_tempdir();
+        let mut idle = UnixStream::connect(&path).unwrap();
+        send(&path, "next").unwrap();
+        assert_eq!(recv(&channel), "next");
+        idle.write_all(b"prev\n").unwrap();
+        assert_eq!(recv(&channel), "prev");
+    }
+
+    #[test]
     fn server_skips_blank_lines() {
         let (_dir, path, _server, channel) = bind_in_tempdir();
         let mut stream = UnixStream::connect(&path).unwrap();
