@@ -1,4 +1,4 @@
-//! Font loading and text rasterization for the overlay.
+//! Font loading and text rasterization for the overlay and command console.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -49,8 +49,10 @@ impl FromStr for FontSpec {
 /// Where the overlay sits in the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OverlayPosition {
+    /// Along the top edge, the default.
     #[default]
     Top,
+    /// Along the bottom edge, as `overlay_position_bottom` asks.
     Bottom,
 }
 
@@ -59,10 +61,15 @@ pub enum OverlayPosition {
 pub struct Overlay<'a> {
     /// Already expanded text; `\n` starts a new line.
     pub text: &'a str,
+    /// Which window edge the box sits on.
     pub position: OverlayPosition,
+    /// `overlay_text_color`.
     pub text_color: Rgb,
+    /// `overlay_text_alpha`, 255 for opaque.
     pub text_alpha: u8,
+    /// `overlay_background_color`.
     pub background_color: Rgb,
+    /// `overlay_background_alpha`, 255 for opaque.
     pub background_alpha: u8,
 }
 
@@ -149,6 +156,8 @@ const PADDING: u32 = 5;
 /// A font that cannot be loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum FontError {
+    /// Neither fontconfig nor a scan of the font directories yielded a
+    /// readable font.
     #[error("no usable fonts are installed")]
     NoFonts,
 }
@@ -162,7 +171,8 @@ pub struct Font {
 impl Font {
     /// Loads the installed font that best matches `spec`. Generic families
     /// such as `Monospace` resolve as fontconfig configures them; when
-    /// nothing matches, any installed font is used.
+    /// nothing matches, any installed font is used. This runs `fc-match` and
+    /// reads font files, so load once and reuse the font.
     pub fn load(spec: &FontSpec) -> Result<Self, FontError> {
         let font = fontconfig_match(&spec.family)
             .and_then(|(path, index)| load_file(&path, index))
@@ -200,11 +210,6 @@ impl Font {
     #[cfg(test)]
     fn line_height(&self, ui_scale: u32) -> usize {
         self.at_scale(ui_scale).line_height
-    }
-
-    #[cfg(test)]
-    fn advance(&self, c: char) -> f32 {
-        self.font.h_advance_unscaled(self.font.glyph_id(c))
     }
 }
 
@@ -390,7 +395,7 @@ mod tests {
     #[test]
     fn generic_monospace_family_loads_a_monospaced_font() {
         let font = load("monospace");
-        assert_eq!(font.advance('i'), font.advance('M'));
+        assert_eq!(font.advance_px(1, 'i'), font.advance_px(1, 'M'));
     }
 
     #[test]

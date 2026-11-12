@@ -9,8 +9,10 @@ use crate::viewport::{Size, Viewport};
 /// A pixel buffer that cannot hold the frame it claims to.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CanvasError {
+    /// Rows would overlap: `stride` is below `width * 4`, or zero.
     #[error("stride {stride} is less than width {width} times 4")]
     StrideTooSmall { width: u32, stride: usize },
+    /// The buffer ends before the last row does.
     #[error("buffer of {len} bytes is too small for {height} rows of stride {stride}")]
     BufferTooSmall {
         len: usize,
