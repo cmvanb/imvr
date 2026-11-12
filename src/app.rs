@@ -474,12 +474,7 @@ impl App {
     }
 
     fn on_key(&mut self, press: &KeyPress) {
-        let modifiers = keys::Modifiers {
-            ctrl: press.modifiers.ctrl,
-            alt: press.modifiers.alt,
-            shift: press.modifiers.shift,
-        };
-        let description = keys::describe_key(modifiers, &press.keysym);
+        let description = keys::describe_key(press.modifiers, &press.keysym);
         if self.console.prompt().is_some() {
             match self.console.key(description.as_deref().unwrap_or("")) {
                 KeyOutcome::Submit(line) => self.run_command(&line),

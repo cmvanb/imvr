@@ -38,6 +38,8 @@ use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_s
 use wayland_client::{ConnectError, Connection, DispatchError, EventQueue, Proxy, QueueHandle};
 use xkbcommon::xkb;
 
+use crate::keys::Modifiers;
+
 const BTN_LEFT: u32 = 0x110;
 
 /// How to open the window.
@@ -933,17 +935,6 @@ impl RedrawGate {
         }
         ready
     }
-}
-
-/// Modifier keys active during a key press.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Modifiers {
-    /// A Control key is active.
-    pub ctrl: bool,
-    /// An Alt key is active.
-    pub alt: bool,
-    /// A Shift key is active.
-    pub shift: bool,
 }
 
 /// A key press, decoded through the compositor's keymap.
