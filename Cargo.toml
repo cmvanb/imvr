@@ -29,6 +29,7 @@ resvg = "0.50.0"
 smithay-client-toolkit = "0.21.1"
 thiserror = "2.0.21"
 wayland-client = "0.31.15"
+xkbcommon = { version = "0.8.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
