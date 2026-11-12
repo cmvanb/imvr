@@ -18,8 +18,8 @@ pub enum KeyParseError {
     /// A `<>` block names no key.
     #[error("empty '<>' in keys: '{0}'")]
     EmptyName(String),
-    /// Keys start with the pre-v4 `<Shift+n>` form, which imv ignores with
-    /// a warning. The current form is `<Shift+N>`.
+    /// Keys start with the legacy `<Shift+n>` form, which is ignored with a
+    /// warning. The current form is `<Shift+N>`.
     #[error("'{0}' is the legacy bind syntax; <Shift+n> would now be <Shift+N>")]
     LegacyShift(String),
 }
@@ -29,13 +29,13 @@ pub enum KeyParseError {
 pub struct Modifiers {
     /// Control is held.
     pub ctrl: bool,
-    /// Alt is held. Key descriptions name it `Meta`, as imv does.
+    /// Alt is held. Key descriptions name it `Meta`.
     pub alt: bool,
     /// Shift is held.
     pub shift: bool,
 }
 
-/// Describes a key press the way imv names keys in binds, such as `q`,
+/// Describes a key press the way binds name keys, such as `q`,
 /// `Shift+G`, or `Ctrl+Meta+Shift+x`, from the held modifiers and the xkb
 /// keysym name. Returns `None` for a modifier key pressed on its own.
 pub fn describe_key(modifiers: Modifiers, keysym_name: &str) -> Option<String> {
@@ -68,7 +68,7 @@ pub fn describe_key(modifiers: Modifiers, keysym_name: &str) -> Option<String> {
     Some(description)
 }
 
-/// A bind's keys in the order they must be pressed, each an imv key
+/// A bind's keys in the order they must be pressed, each a key
 /// description as produced by [`describe_key`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeySequence(Vec<String>);
@@ -117,8 +117,8 @@ impl FromStr for KeySequence {
     }
 }
 
-/// imv's built-in binds as (keys, commands) in bind syntax, in the order
-/// imv adds them. Not loaded when `suppress_default_binds` is set.
+/// The built-in binds as (keys, commands) in bind syntax, in the order they
+/// are added. Not loaded when `suppress_default_binds` is set.
 pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("q", "quit"),
     ("<Left>", "prev"),
@@ -209,7 +209,7 @@ impl Binds {
         Self::default()
     }
 
-    /// A table holding imv's built-in binds, [`DEFAULT_BINDS`].
+    /// A table holding the built-in binds, [`DEFAULT_BINDS`].
     pub fn with_defaults() -> Self {
         let mut binds = Self::new();
         for (keys, commands) in DEFAULT_BINDS {
@@ -273,7 +273,7 @@ impl Binds {
     /// sequence being typed.
     ///
     /// A second Escape in a row abandons the sequence instead of being
-    /// matched, as imv does.
+    /// matched.
     pub fn handle_key(&mut self, key: &str) -> KeyMatch<'_> {
         let escape = key == "Escape";
         if escape && self.aborting_sequence {
