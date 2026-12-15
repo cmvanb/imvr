@@ -22,7 +22,6 @@ pub struct PanFactor {
 /// Every `[options]` setting, holding defaults until set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
-    /// Start fullscreen.
     pub fullscreen: bool,
     /// Initial window width.
     pub width: u32,
@@ -46,17 +45,12 @@ pub struct Options {
     pub background: Background,
     /// Seconds per image in slideshow mode; 0 disables the slideshow.
     pub slideshow_duration: f64,
-    /// Overlay text color.
     pub overlay_text_color: Rgb,
-    /// Overlay text alpha.
     pub overlay_text_alpha: u8,
-    /// Overlay background color.
     pub overlay_background_color: Rgb,
-    /// Overlay background alpha.
     pub overlay_background_alpha: u8,
     /// Draw the overlay at the bottom of the window instead of the top.
     pub overlay_position_bottom: bool,
-    /// Overlay typeface and size.
     pub overlay_font: FontSpec,
     /// Overlay text template, shell expanded before display.
     pub overlay_text: String,
@@ -110,19 +104,13 @@ pub enum Problem {
     /// An `[options]` value that does not parse; the option keeps its
     /// previous value.
     #[error("invalid value for {option}: {source}")]
-    InvalidValue {
-        /// The option name.
-        option: String,
-        /// Why the value was rejected.
-        source: ParseError,
-    },
+    InvalidValue { option: String, source: ParseError },
     /// An entry before any section, or in a section other than
     /// `[options]`, `[aliases]`, or `[binds]`.
     #[error("'{name}' is in unknown section '[{section}]'")]
     OutsideSection {
         /// The section name, empty before the first header.
         section: String,
-        /// The entry name.
         name: String,
     },
     /// A `[` header without a closing `]`.
@@ -137,9 +125,7 @@ pub enum Problem {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("line {line}: {problem}")]
 pub struct Diagnostic {
-    /// The 1-based line number.
     pub line: usize,
-    /// What is wrong.
     pub problem: Problem,
 }
 
@@ -171,9 +157,7 @@ pub struct Config {
 #[derive(Debug, Error)]
 #[error("unable to open config file: {}", path.display())]
 pub struct LoadError {
-    /// The path that failed.
     pub path: PathBuf,
-    /// Why it failed.
     pub source: io::Error,
 }
 
@@ -188,10 +172,9 @@ impl Config {
         Ok(Self::parse(&String::from_utf8_lossy(&bytes)))
     }
 
-    /// Parses config text as ini (inih defaults): `;` and `#` start comment
-    /// lines, ` ;` starts an inline comment, `=` or `:` separates name and
-    /// value, and an indented line continues the previous entry with a new
-    /// value.
+    /// Parses config text as ini: `;` and `#` start comment lines, ` ;`
+    /// starts an inline comment, `=` or `:` separates name and value, and an
+    /// indented line continues the previous entry with a new value.
     pub fn parse(text: &str) -> Self {
         let mut parser = Parser::default();
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);

@@ -7,8 +7,9 @@ use thiserror::Error;
 use crate::types::{Background, ParseError, ScalingMode, Upscaling};
 use crate::viewport::Flip;
 
-/// Splits a command list, such as a bind value, on each `;` outside quotes. Pieces keep their raw text, quotes and surrounding spaces
-/// included. A trailing `;` adds no empty piece.
+/// Splits a command list, such as a bind value, on each `;` outside quotes.
+/// Pieces keep their raw text, quotes and surrounding spaces included. A
+/// trailing `;` adds no empty piece.
 pub fn split_commands(list: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
     let mut single = false;
