@@ -87,7 +87,7 @@ impl<'a> Canvas<'a> {
 
     /// Paints every pixel `color`.
     pub fn fill(&mut self, color: Rgb) {
-        let px = pack(color);
+        let px = [color.b, color.g, color.r, 255];
         self.rows_mut().for_each(|(_, row)| {
             row.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&px));
         });
@@ -773,10 +773,6 @@ fn mix(px: &mut [u8], color: Rgb, alpha: f32) {
         *d = (d0 + (c - d0) * alpha + 0.5) as u8;
     }
     px[3] = 255;
-}
-
-fn pack(color: Rgb) -> [u8; 4] {
-    [color.b, color.g, color.r, 255]
 }
 
 #[cfg(test)]
