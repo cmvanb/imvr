@@ -51,7 +51,6 @@ pub struct WindowOptions {
     pub width: u32,
     /// The initial height in surface pixels, used unless the compositor picks one.
     pub height: u32,
-    /// Start fullscreen.
     pub fullscreen: bool,
 }
 
@@ -64,43 +63,34 @@ pub enum WindowEvent {
     /// The drawable size changed. Sizes are in buffer pixels; `scale` is
     /// the output scale, for sizing fonts and other UI.
     Resized {
-        /// Width in buffer pixels.
         width: u32,
-        /// Height in buffer pixels.
         height: u32,
-        /// Buffer pixels per surface pixel.
         scale: Scale,
     },
     /// The compositor or user asked the window to close.
     CloseRequested,
-    /// A key went down.
     KeyPressed(KeyPress),
     /// The compositor repeated a held key. Only sent by compositors that do
     /// key repeat themselves, after [`RepeatRate::Disabled`].
     KeyRepeated(KeyPress),
-    /// A key went up.
     KeyReleased {
-        /// The raw evdev keycode of the released key.
         keycode: u32,
     },
     /// The window lost keyboard focus; every held key counts as released.
     KeyboardLeft,
     /// The user's key repeat settings.
     RepeatRate(RepeatRate),
-    /// The pointer moved with the left button held.
+    /// The pointer moved by `dx`, `dy` buffer pixels with the left button
+    /// held.
     Dragged {
-        /// Horizontal motion in buffer pixels.
         dx: i32,
-        /// Vertical motion in buffer pixels.
         dy: i32,
     },
-    /// The user scrolled over the window.
+    /// The user scrolled by `dy`, as the compositor reports it, with the
+    /// pointer at `x`, `y` in buffer pixels. Positive `dy` scrolls down.
     Scrolled {
-        /// Pointer x in buffer pixels.
         x: f64,
-        /// Pointer y in buffer pixels.
         y: f64,
-        /// Vertical scroll amount, as reported by the compositor; positive scrolls down.
         dy: f64,
     },
 }
@@ -110,11 +100,8 @@ pub enum WindowEvent {
 pub struct Frame<'a> {
     /// XRGB8888 pixels, bytes in B, G, R, X order, `stride` bytes per row.
     pub pixels: &'a mut [u8],
-    /// Width in pixels.
     pub width: u32,
-    /// Height in pixels.
     pub height: u32,
-    /// Bytes per row.
     pub stride: usize,
 }
 
