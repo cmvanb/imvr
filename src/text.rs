@@ -199,18 +199,6 @@ impl Font {
             line_height: (scaled.ascent() - scaled.descent()).ceil() as usize,
         }
     }
-
-    /// Advance width of `c` in pixels at `ui_scale`.
-    #[cfg(test)]
-    fn advance_px(&self, ui_scale: u32, c: char) -> f32 {
-        self.at_scale(ui_scale).advance(c)
-    }
-
-    /// Height of one line of text in pixels at `ui_scale`.
-    #[cfg(test)]
-    fn line_height(&self, ui_scale: u32) -> usize {
-        self.at_scale(ui_scale).line_height
-    }
 }
 
 /// The font file and face index fontconfig picks for `family`, or `None`
@@ -392,10 +380,18 @@ mod tests {
         .unwrap()
     }
 
+    fn advance(font: &Font, ui_scale: u32, c: char) -> f32 {
+        font.at_scale(ui_scale).advance(c)
+    }
+
+    fn line_height(font: &Font, ui_scale: u32) -> usize {
+        font.at_scale(ui_scale).line_height
+    }
+
     #[test]
     fn generic_monospace_family_loads_a_monospaced_font() {
         let font = load("monospace");
-        assert_eq!(font.advance_px(1, 'i'), font.advance_px(1, 'M'));
+        assert_eq!(advance(&font, 1, 'i'), advance(&font, 1, 'M'));
     }
 
     #[test]
@@ -459,7 +455,7 @@ mod tests {
     fn overlay_box_spans_width_at_top_with_padding_below_text() {
         let font = load("monospace");
         let frame = paint(|c| draw_overlay(c, &font, &overlay("a", OverlayPosition::Top), 1));
-        let box_height = font.line_height(1) + 5;
+        let box_height = line_height(&font, 1) + 5;
         let mut expected = vec![NAVY; box_height];
         expected.resize(100, WHITE);
         assert_eq!(right_edge(&frame), expected);
@@ -469,7 +465,7 @@ mod tests {
     fn overlay_at_bottom_reaches_window_bottom() {
         let font = load("monospace");
         let frame = paint(|c| draw_overlay(c, &font, &overlay("a", OverlayPosition::Bottom), 1));
-        let box_height = font.line_height(1) + 5;
+        let box_height = line_height(&font, 1) + 5;
         let mut expected = vec![WHITE; 100 - box_height];
         expected.resize(100, NAVY);
         assert_eq!(right_edge(&frame), expected);
@@ -497,7 +493,7 @@ mod tests {
         let font = load("monospace");
         let frame = paint(|c| draw_overlay(c, &font, &overlay("a\nb", OverlayPosition::Top), 1));
         let navy_rows = right_edge(&frame).iter().filter(|&&p| p == NAVY).count();
-        assert_eq!(navy_rows, 2 * font.line_height(1) + 5);
+        assert_eq!(navy_rows, 2 * line_height(&font, 1) + 5);
     }
 
     #[test]
@@ -505,7 +501,7 @@ mod tests {
         let font = load("monospace");
         let frame = paint(|c| draw_overlay(c, &font, &overlay("a", OverlayPosition::Top), 2));
         let navy_rows = right_edge(&frame).iter().filter(|&&p| p == NAVY).count();
-        assert_eq!(navy_rows, font.line_height(2) + 10);
+        assert_eq!(navy_rows, line_height(&font, 2) + 10);
     }
 
     /// The brightest red channel in the box, which only text can raise.
@@ -522,7 +518,7 @@ mod tests {
         let mut look = overlay("MW", OverlayPosition::Top);
         look.background_color = Rgb::default();
         let frame = paint(|c| draw_overlay(c, &font, &look, 1));
-        assert_eq!(brightest(&frame, 0..font.line_height(1)), 255);
+        assert_eq!(brightest(&frame, 0..line_height(&font, 1)), 255);
     }
 
     #[test]
@@ -532,7 +528,7 @@ mod tests {
         look.background_color = Rgb::default();
         look.text_alpha = 128;
         let frame = paint(|c| draw_overlay(c, &font, &look, 1));
-        assert_eq!(brightest(&frame, 0..font.line_height(1)), 128);
+        assert_eq!(brightest(&frame, 0..line_height(&font, 1)), 128);
     }
 
     #[test]
@@ -541,7 +537,7 @@ mod tests {
         let mut look = overlay("\nMW", OverlayPosition::Top);
         look.background_color = Rgb::default();
         let frame = paint(|c| draw_overlay(c, &font, &look, 1));
-        let lh = font.line_height(1);
+        let lh = line_height(&font, 1);
         let lines = [brightest(&frame, 0..lh), brightest(&frame, lh..2 * lh)];
         assert_eq!(lines, [0, 255]);
     }
@@ -565,8 +561,8 @@ mod tests {
     fn console_cursor_is_half_white_after_text_before_it() {
         let font = load("monospace");
         let frame = paint(|c| draw_console(c, &font, "aa", 1, 1));
-        let cell = font.advance_px(1, 'a');
-        let cursor_x = font.advance_px(1, ':') + cell;
+        let cell = advance(&font, 1, 'a');
+        let cursor_x = advance(&font, 1, ':') + cell;
         // Above the x-height, where `a` leaves the bar bare.
         let top_of_line = 100 - 33 + 1;
         let probe = |x: f32| at(&frame, (x + cell / 2.0) as usize, top_of_line).r;
