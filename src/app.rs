@@ -209,8 +209,7 @@ pub struct App {
     parser: Parser,
     binds: Binds,
     console: Console,
-    repeat: KeyRepeat<u32>,
-    repeat_press: Option<KeyPress>,
+    repeat: KeyRepeat,
     repeat_timer: Option<RegistrationToken>,
     playlist: Playlist,
     loader: Loader,
@@ -255,11 +254,7 @@ impl WindowApp for App {
             }
             WindowEvent::CloseRequested => self.signal.stop(),
             WindowEvent::KeyPressed(press) => {
-                self.repeat
-                    .press(press.keycode, press.repeats, Instant::now());
-                if press.repeats {
-                    self.repeat_press = Some(press.clone());
-                }
+                self.repeat.press(press.clone(), Instant::now());
                 self.arm_repeat();
                 self.on_key(&press);
             }
@@ -332,7 +327,6 @@ impl App {
             binds: startup.binds,
             console: Console::default(),
             repeat: KeyRepeat::new(RepeatRate::Disabled),
-            repeat_press: None,
             repeat_timer: None,
             playlist: startup.playlist,
             loader,
@@ -517,9 +511,7 @@ impl App {
         };
         self.repeat_timer = self.arm(due, |app| {
             app.repeat_timer = None;
-            if app.repeat.poll(Instant::now()).is_some()
-                && let Some(press) = app.repeat_press.clone()
-            {
+            if let Some(press) = app.repeat.poll(Instant::now()).cloned() {
                 app.on_key(&press);
                 app.refresh();
             }
