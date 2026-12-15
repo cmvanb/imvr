@@ -72,7 +72,7 @@ extension.
 
 ## Development
 
-Run the unit tests, the lints, and the format check:
+Run the tests, the lints, and the format check:
 
 ```sh
 cargo test
@@ -86,19 +86,3 @@ To enable it, run:
 ```sh
 git config core.hooksPath .githooks
 ```
-
-The end-to-end scripts start a headless sway and drive the viewer in it.
-They need `sway`, `swaymsg`, `wtype`, `grim`, `jq`, and ImageMagick's
-`magick` with HEIC and AVIF support.
-
-```sh
-cargo build --release
-tests/e2e/key-repeat.sh target/release/imvr
-tests/e2e/features.sh target/release/imvr
-```
-
-`tests/e2e/key-repeat.sh` checks key repeat.
-`tests/e2e/features.sh` checks the viewer features through IPC,
-screenshots, and the window tree, and exits with the number of failed
-checks.
-Both scripts write their files to `target/e2e/`.
