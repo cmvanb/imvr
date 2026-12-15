@@ -95,8 +95,8 @@ pub enum Source {
 impl Source {
     fn decode(&self) -> Result<Image, ImageError> {
         match self {
-            Self::File(path) => decode_file(path),
-            Self::Memory(bytes) => decode_bytes(bytes),
+            Self::File(path) => decode(&std::fs::read(path)?, Some(path)),
+            Self::Memory(bytes) => decode(bytes, None),
         }
     }
 }
@@ -204,17 +204,7 @@ fn work(shared: &Shared, results: &Sender<Loaded>) {
     }
 }
 
-/// Reads and decodes the image file at `path`, detecting its format from
-/// its content.
-pub fn decode_file(path: &Path) -> Result<Image, ImageError> {
-    decode(&std::fs::read(path)?, Some(path))
-}
-
-/// Decodes an image held in memory, such as data read from stdin.
-pub fn decode_bytes(bytes: &[u8]) -> Result<Image, ImageError> {
-    decode(bytes, None)
-}
-
+/// Detects the format of `bytes` from their content and decodes them.
 /// `path` resolves files an SVG references by relative path, and its
 /// extension names formats that carry no signature, such as TGA.
 fn decode(bytes: &[u8], path: Option<&Path>) -> Result<Image, ImageError> {
@@ -442,7 +432,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), "a.png", &red_then_blue(), ImageFormat::Png);
 
-        let image = decode_file(&path).unwrap();
+        let image = Source::File(path).decode().unwrap();
 
         assert_eq!(image.frames().len(), 1);
         let frame = &image.frames()[0];
@@ -459,7 +449,7 @@ mod tests {
         let path = dir.path().join("photo.png");
         rgb.save_with_format(&path, ImageFormat::Jpeg).unwrap();
 
-        let image = decode_file(&path).unwrap();
+        let image = Source::File(path).decode().unwrap();
 
         let bitmap = &image.frames()[0].bitmap;
         assert_eq!((bitmap.width(), bitmap.height()), (8, 4));
@@ -479,7 +469,7 @@ mod tests {
         encoder.set_exif_metadata(exif).unwrap();
         red_then_blue().write_with_encoder(encoder).unwrap();
 
-        let image = decode_bytes(&bytes).unwrap();
+        let image = decode(&bytes, None).unwrap();
 
         let bitmap = &image.frames()[0].bitmap;
         assert_eq!((bitmap.width(), bitmap.height()), (1, 2));
@@ -531,13 +521,13 @@ mod tests {
     #[test]
     fn heic_decodes() {
         let bytes = heif_bytes(libheif_rs::CompressionFormat::Hevc);
-        assert_red_left_blue_right(&decode_bytes(&bytes).unwrap());
+        assert_red_left_blue_right(&decode(&bytes, None).unwrap());
     }
 
     #[test]
     fn avif_decodes() {
         let bytes = heif_bytes(libheif_rs::CompressionFormat::Av1);
-        assert_red_left_blue_right(&decode_bytes(&bytes).unwrap());
+        assert_red_left_blue_right(&decode(&bytes, None).unwrap());
     }
 
     #[test]
@@ -545,7 +535,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), "a.tga", &red_then_blue(), ImageFormat::Tga);
 
-        let image = decode_file(&path).unwrap();
+        let image = Source::File(path).decode().unwrap();
 
         assert_eq!(image.frames()[0].bitmap.pixels(), [RED, BLUE].concat());
     }
@@ -570,7 +560,7 @@ mod tests {
         let path = dir.path().join("anim.gif");
         std::fs::write(&path, two_frame_gif()).unwrap();
 
-        let image = decode_file(&path).unwrap();
+        let image = Source::File(path).decode().unwrap();
 
         let delays: Vec<Duration> = image.frames().iter().map(|f| f.delay).collect();
         assert_eq!(
@@ -588,7 +578,7 @@ mod tests {
             ::image::Frame::from_parts(red_then_blue(), 0, 0, Delay::from_numer_denom_ms(500, 1));
         GifEncoder::new(&mut bytes).encode_frame(frame).unwrap();
 
-        let image = decode_bytes(&bytes).unwrap();
+        let image = decode(&bytes, None).unwrap();
 
         assert_eq!(image.frames().len(), 1);
         assert_eq!(image.frames()[0].delay, Duration::ZERO);
@@ -606,7 +596,7 @@ mod tests {
         let path = dir.path().join("drawing");
         std::fs::write(&path, SVG).unwrap();
 
-        let image = decode_file(&path).unwrap();
+        let image = Source::File(path).decode().unwrap();
 
         let bitmap = &image.frames()[0].bitmap;
         assert_eq!((bitmap.width(), bitmap.height()), (4, 2));
@@ -616,7 +606,7 @@ mod tests {
 
     #[test]
     fn svg_keeps_its_vector_drawing() {
-        let image = decode_bytes(SVG.as_bytes()).unwrap();
+        let image = decode(SVG.as_bytes(), None).unwrap();
         let size = image.vector().map(|tree| tree.size());
         assert_eq!(size.map(|s| (s.width(), s.height())), Some((4.0, 2.0)));
     }
@@ -627,7 +617,7 @@ mod tests {
         red_then_blue()
             .write_with_encoder(PngEncoder::new(&mut bytes))
             .unwrap();
-        assert!(decode_bytes(&bytes).unwrap().vector().is_none());
+        assert!(decode(&bytes, None).unwrap().vector().is_none());
     }
 
     // `cjxl -d 0` of a 2x1 image, red then blue; no JPEG XL encoder exists
@@ -639,7 +629,7 @@ mod tests {
 
     #[test]
     fn jpeg_xl_decodes_to_rgba() {
-        let image = decode_bytes(&RED_THEN_BLUE_JXL).unwrap();
+        let image = decode(&RED_THEN_BLUE_JXL, None).unwrap();
 
         assert_eq!(image.frames().len(), 1);
         let bitmap = &image.frames()[0].bitmap;
@@ -737,7 +727,7 @@ mod tests {
 
     #[test]
     fn unknown_data_is_unsupported() {
-        let result = decode_bytes(b"just some text, not an image");
+        let result = decode(b"just some text, not an image", None);
 
         assert!(matches!(result, Err(ImageError::Unsupported)));
     }
@@ -746,7 +736,7 @@ mod tests {
     fn missing_file_is_an_io_error() {
         let dir = tempfile::tempdir().unwrap();
 
-        let result = decode_file(&dir.path().join("missing.png"));
+        let result = Source::File(dir.path().join("missing.png")).decode();
 
         assert!(matches!(result, Err(ImageError::Io(_))));
     }
@@ -756,7 +746,7 @@ mod tests {
         let mut bytes = png_bytes();
         bytes.truncate(bytes.len() / 2);
 
-        let result = decode_bytes(&bytes);
+        let result = decode(&bytes, None);
 
         assert!(matches!(result, Err(ImageError::Decode(_))), "{result:?}");
     }
