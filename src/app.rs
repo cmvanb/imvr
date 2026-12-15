@@ -9,7 +9,7 @@ use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopHandle, LoopSignal, RegistrationToken};
 
-use crate::command::{Axis, Close, Command, Parser, Rotate, Setting, Zoom};
+use crate::command::{Close, Command, Parser, Rotate, Setting, Zoom};
 use crate::config::Options;
 use crate::console::{Console, KeyOutcome};
 use crate::expand::{self, EXPAND_ERROR_TEXT, Snapshot, Template};
@@ -20,7 +20,7 @@ use crate::playlist::{Arrival, Entry, Playlist, Recursion, StartOutcome};
 use crate::render::{self, Canvas, Texture};
 use crate::repeat::{KeyRepeat, RepeatRate};
 use crate::text::{self, Font, FontSpec, Overlay, OverlayPosition};
-use crate::viewport::{Flip, Size, Viewport, ZoomAnchor};
+use crate::viewport::{Size, Viewport, ZoomAnchor};
 use crate::window::{KeyPress, Window, WindowApp, WindowEvent, WindowOptions};
 
 /// Everything the viewer needs at startup, already merged from the config
@@ -620,8 +620,7 @@ impl App {
             }
             Command::Rotate(Rotate::By(degrees)) => self.viewport.rotate_by(degrees),
             Command::Rotate(Rotate::To(degrees)) => self.viewport.rotate_to(degrees),
-            Command::Flip(Axis::Horizontal) => self.viewport.flip(Flip::Horizontal),
-            Command::Flip(Axis::Vertical) => self.viewport.flip(Flip::Vertical),
+            Command::Flip(axis) => self.viewport.flip(axis),
             Command::Open { recursive, paths } => {
                 let words = expand::expand_words(&paths, &self.snapshot(&self.current_file()));
                 match words {

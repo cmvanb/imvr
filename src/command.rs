@@ -5,6 +5,7 @@ use std::str::FromStr;
 use thiserror::Error;
 
 use crate::types::{Background, ParseError, ScalingMode, Upscaling};
+use crate::viewport::Flip;
 
 /// Splits a command list, such as a bind value, on each `;` outside quotes. Pieces keep their raw text, quotes and surrounding spaces
 /// included. A trailing `;` adds no empty piece.
@@ -122,7 +123,7 @@ pub enum Command {
     /// Rotate the image clockwise.
     Rotate(Rotate),
     /// Mirror the image across an axis.
-    Flip(Axis),
+    Flip(Flip),
     /// Change the scaling mode and rescale the image.
     Scaling(Setting<ScalingMode>),
     /// Change the upscaling method.
@@ -214,15 +215,6 @@ pub enum Rotate {
     By(f64),
 }
 
-/// The axis `flip` mirrors across.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Axis {
-    /// Mirror left to right.
-    Horizontal,
-    /// Mirror top to bottom.
-    Vertical,
-}
-
 impl FromStr for Command {
     type Err = CommandError;
 
@@ -277,8 +269,8 @@ impl Command {
                 })
             }
             "flip" => Self::Flip(match args[..] {
-                ["horizontal"] => Axis::Horizontal,
-                ["vertical"] => Axis::Vertical,
+                ["horizontal"] => Flip::Horizontal,
+                ["vertical"] => Flip::Vertical,
                 _ => return Err(CommandError::Usage("flip <horizontal|vertical>")),
             }),
             "scaling" => Self::Scaling(setting(&args, "scaling <none|shrink|full|crop|next>")?),
@@ -651,8 +643,8 @@ mod tests {
         assert_eq!(
             parsed,
             [
-                Command::Flip(Axis::Horizontal),
-                Command::Flip(Axis::Vertical)
+                Command::Flip(Flip::Horizontal),
+                Command::Flip(Flip::Vertical)
             ]
         );
     }
