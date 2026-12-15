@@ -77,6 +77,9 @@ An entry before the first section, or in any other section, is an error.
 
 ### Value rules
 
+The [command-line options](command-line.md#options) that override these
+options read their values by the same rules.
+
 - Booleans: `1`, `yes`, `true`, and `on` are true. Any other text is
   false, including `TRUE`.
 - Integers: imvr reads a leading integer, as C `strtol` does. `800px`

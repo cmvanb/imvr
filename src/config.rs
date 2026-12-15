@@ -295,7 +295,8 @@ impl Parser {
 }
 
 impl Options {
-    fn set(&mut self, name: &str, value: &str) -> Result<(), Problem> {
+    /// Sets the option `name` from `value`, read as the config file reads it.
+    pub fn set(&mut self, name: &str, value: &str) -> Result<(), Problem> {
         let invalid = |source| Problem::InvalidValue {
             option: name.to_owned(),
             source,

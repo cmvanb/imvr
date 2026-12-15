@@ -21,6 +21,9 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 - A long option such as `--help` is an unknown argument.
 - An option overrides the matching `[options]` setting from the config
   file. An absent flag leaves the config value in place.
+- An option value reads by the same rules as the config option it
+  overrides. See [Value rules](config.md#value-rules). For example,
+  `-t 2.5s` equals `slideshow_duration = 2.5s`.
 
 ## Options
 
@@ -38,7 +41,7 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 | `-n` | path or index | Select this image first. See [Start image](#start-image). | |
 | `-r` | | Load directories recursively. | `recursive` |
 | `-s` | `none`, `shrink`, `full`, or `crop` | Scaling mode. | `scaling_mode` |
-| `-t` | seconds | Slideshow duration per image. Decimals are allowed. A value that is not a number reads as 0, which disables the slideshow. | `slideshow_duration` |
+| `-t` | seconds | Slideshow duration per image. Decimals are allowed. 0 disables the slideshow. | `slideshow_duration` |
 | `-u` | `linear` or `nearest_neighbour` | Upscaling method. | `upscaling_method` |
 | `-w` | text | Window title template. It expands like `title_text`. | `title_text` |
 | `-W` | integer | Initial window width. | `width` |
@@ -122,9 +125,5 @@ Command line errors print to stderr and exit with status 1.
 | --- | --- |
 | `imvr: unknown argument '<name>'` | An unknown short option, or any long option. `<name>` has no leading dashes. |
 | `imvr: missing value for '-<letter>'` | An option that takes a value is the last argument. |
-| `imvr: invalid scaling mode` | A `-s` value other than `none`, `shrink`, `full`, or `crop`. |
-| `imvr: invalid upscaling method` | A `-u` value other than `linear` or `nearest_neighbour`. |
-| `imvr: invalid background` | A `-b` value other than `checks` or six hex digits. |
-| `imvr: invalid initial width value` | A `-W` value that is not an integer. |
-| `imvr: invalid initial height value` | A `-H` value that is not an integer. |
+| `imvr: -<letter>: invalid value for <option>: <reason>` | A `-b`, `-s`, or `-u` value that the config option rejects, such as `-s fit`. |
 | `imvr: Can't read image data from stdin twice` | `-` appears more than once. |

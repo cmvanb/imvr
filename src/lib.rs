@@ -79,7 +79,7 @@ fn run() -> anyhow::Result<ExitCode> {
     };
 
     let mut options = config.options;
-    cli.apply(&mut options);
+    cli.apply(&mut options)?;
 
     let mut binds = if options.suppress_default_binds {
         Binds::default()

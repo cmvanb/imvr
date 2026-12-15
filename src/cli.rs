@@ -4,8 +4,7 @@ use std::ffi::OsString;
 
 use thiserror::Error;
 
-use crate::config::Options;
-use crate::types::{Background, ScalingMode, Upscaling};
+use crate::config::{Options, Problem};
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq)]
@@ -18,22 +17,29 @@ pub enum Invocation {
     Run(Cli),
 }
 
-/// The options and paths given to a viewer run. Options that were not
-/// given stay `None` so the config file's values hold.
+/// Flags that set a config option: the flag, the option, and the value a
+/// flag without an argument sets. A flag with `None` takes the value as its
+/// argument.
+const OPTION_FLAGS: [(char, &str, Option<&str>); 12] = [
+    ('b', "background", None),
+    ('d', "overlay", Some("true")),
+    ('f', "fullscreen", Some("true")),
+    ('H', "height", None),
+    ('l', "list_files_at_exit", Some("true")),
+    ('r', "recursive", Some("true")),
+    ('s', "scaling_mode", None),
+    ('t', "slideshow_duration", None),
+    ('u', "upscaling_method", None),
+    ('w', "title_text", None),
+    ('W', "width", None),
+    ('x', "loop_input", Some("false")),
+];
+
+/// The options and paths given to a viewer run.
 #[derive(Debug, Default, PartialEq)]
 pub struct Cli {
-    fullscreen: bool,
-    recursive: bool,
-    overlay: bool,
-    no_loop: bool,
-    list_at_exit: bool,
-    scaling: Option<ScalingMode>,
-    upscaling: Option<Upscaling>,
-    background: Option<Background>,
-    slideshow: Option<f64>,
-    width: Option<i32>,
-    height: Option<i32>,
-    title: Option<String>,
+    /// Config option assignments as (flag, option, value), in argument order.
+    options: Vec<(char, &'static str, String)>,
     /// `-n`: the path or 1-based index to show first.
     pub start: Option<String>,
     /// `-i`: the Wayland app id.
@@ -46,37 +52,16 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Overrides config `options` with every option given on the command
-    /// line, since arguments take precedence over the config file.
-    pub fn apply(&self, options: &mut Options) {
-        options.fullscreen |= self.fullscreen;
-        options.recursive |= self.recursive;
-        options.overlay |= self.overlay;
-        options.list_files_at_exit |= self.list_at_exit;
-        if self.no_loop {
-            options.loop_input = false;
+    /// Sets each option given on the command line in `options`, which hold
+    /// the config file's values, since arguments take precedence. A value
+    /// reads as it does in the config file.
+    pub fn apply(&self, options: &mut Options) -> Result<(), CliError> {
+        for &(flag, option, ref value) in &self.options {
+            options
+                .set(option, value)
+                .map_err(|problem| CliError::InvalidValue { flag, problem })?;
         }
-        if let Some(mode) = self.scaling {
-            options.scaling_mode = mode;
-        }
-        if let Some(method) = self.upscaling {
-            options.upscaling_method = method;
-        }
-        if let Some(background) = self.background {
-            options.background = background;
-        }
-        if let Some(duration) = self.slideshow {
-            options.slideshow_duration = duration;
-        }
-        if let Some(width) = self.width {
-            options.width = width;
-        }
-        if let Some(height) = self.height {
-            options.height = height;
-        }
-        if let Some(title) = &self.title {
-            options.title_text.clone_from(title);
-        }
+        Ok(())
     }
 }
 
@@ -87,16 +72,8 @@ pub enum CliError {
     Unknown(String),
     #[error("missing value for '-{0}'")]
     MissingValue(char),
-    #[error("invalid scaling mode")]
-    ScalingMode,
-    #[error("invalid upscaling method")]
-    Upscaling,
-    #[error("invalid background")]
-    Background,
-    #[error("invalid initial width value")]
-    Width,
-    #[error("invalid initial height value")]
-    Height,
+    #[error("-{flag}: {problem}")]
+    InvalidValue { flag: char, problem: Problem },
 }
 
 /// Parses arguments, without the program name.
@@ -112,55 +89,20 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocation, Cli
         match arg {
             Short('h') => return Ok(Invocation::Help),
             Short('v') => return Ok(Invocation::Version),
-            Short('f') => cli.fullscreen = true,
-            Short('r') => cli.recursive = true,
-            Short('d') => cli.overlay = true,
-            Short('x') => cli.no_loop = true,
-            Short('l') => cli.list_at_exit = true,
             Short('n') => cli.start = Some(value(&mut parser, 'n')?),
             Short('i') => cli.app_id = Some(value(&mut parser, 'i')?),
-            Short('w') => cli.title = Some(value(&mut parser, 'w')?),
             Short('c') => cli.commands.push(value(&mut parser, 'c')?),
-            Short('s') => {
-                cli.scaling = Some(
-                    value(&mut parser, 's')?
-                        .parse()
-                        .map_err(|_| CliError::ScalingMode)?,
-                )
+            Short(flag) => {
+                let Some(&(_, option, preset)) = OPTION_FLAGS.iter().find(|(f, ..)| *f == flag)
+                else {
+                    return Err(CliError::Unknown(flag.to_string()));
+                };
+                let value = match preset {
+                    Some(preset) => preset.to_owned(),
+                    None => value(&mut parser, flag)?,
+                };
+                cli.options.push((flag, option, value));
             }
-            Short('u') => {
-                cli.upscaling = Some(
-                    value(&mut parser, 'u')?
-                        .parse()
-                        .map_err(|_| CliError::Upscaling)?,
-                )
-            }
-            Short('b') => {
-                cli.background = Some(
-                    value(&mut parser, 'b')?
-                        .parse()
-                        .map_err(|_| CliError::Background)?,
-                )
-            }
-            // A duration that is not a number means 0.
-            Short('t') => {
-                cli.slideshow = Some(value(&mut parser, 't')?.trim().parse().unwrap_or(0.0))
-            }
-            Short('W') => {
-                cli.width = Some(
-                    value(&mut parser, 'W')?
-                        .parse()
-                        .map_err(|_| CliError::Width)?,
-                )
-            }
-            Short('H') => {
-                cli.height = Some(
-                    value(&mut parser, 'H')?
-                        .parse()
-                        .map_err(|_| CliError::Height)?,
-                )
-            }
-            Short(c) => return Err(CliError::Unknown(c.to_string())),
             Long(name) => return Err(CliError::Unknown(name.to_owned())),
             Value(path) => cli.paths.push(path),
         }
@@ -176,7 +118,6 @@ fn value(parser: &mut lexopt::Parser, flag: char) -> Result<String, CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Options;
     use crate::types::{Background, ScalingMode, Upscaling};
 
     fn run(args: &[&str]) -> Cli {
@@ -186,15 +127,15 @@ mod tests {
         }
     }
 
-    fn applied(args: &[&str]) -> Options {
+    fn applied(args: &[&str]) -> Result<Options, CliError> {
         let mut options = Options::default();
-        run(args).apply(&mut options);
-        options
+        run(args).apply(&mut options)?;
+        Ok(options)
     }
 
     #[test]
     fn boolean_flags_override_config_options() {
-        let o = applied(&["-f", "-r", "-d", "-x", "-l"]);
+        let o = applied(&["-f", "-r", "-d", "-x", "-l"]).unwrap();
         assert_eq!(
             (
                 o.fullscreen,
@@ -209,7 +150,7 @@ mod tests {
 
     #[test]
     fn clustered_flags_and_attached_values_parse() {
-        let o = applied(&["-fx", "-t5"]);
+        let o = applied(&["-fx", "-t5"]).unwrap();
         assert_eq!(
             (o.fullscreen, o.loop_input, o.slideshow_duration),
             (true, false, 5.0)
@@ -229,23 +170,34 @@ mod tests {
             "800",
             "-H",
             "600",
-        ]);
+            "-w",
+            "photos",
+        ])
+        .unwrap();
         assert_eq!(
             (
                 o.scaling_mode,
                 o.upscaling_method,
                 o.background,
                 o.width,
-                o.height
+                o.height,
+                o.title_text.as_str()
             ),
             (
                 ScalingMode::Crop,
                 Upscaling::NearestNeighbour,
                 Background::Checks,
                 800,
-                600
+                600,
+                "photos"
             )
         );
+    }
+
+    #[test]
+    fn values_read_as_in_the_config_file() {
+        let o = applied(&["-t", "2.5s", "-W", "800px"]).unwrap();
+        assert_eq!((o.slideshow_duration, o.width), (2.5, 800));
     }
 
     #[test]
@@ -254,25 +206,28 @@ mod tests {
             fullscreen: true,
             ..Options::default()
         };
-        run(&[]).apply(&mut options);
+        run(&[]).apply(&mut options).unwrap();
         assert!(options.fullscreen);
     }
 
     #[test]
-    fn title_flag_replaces_title_text() {
-        assert_eq!(applied(&["-w", "photos"]).title_text, "photos");
-    }
-
-    #[test]
-    fn invalid_scaling_mode_is_an_error() {
-        let err = parse(["-s", "fit"].map(OsString::from)).unwrap_err();
-        assert_eq!(err, CliError::ScalingMode);
+    fn invalid_value_is_an_error_naming_the_flag() {
+        assert!(matches!(
+            applied(&["-s", "fit"]),
+            Err(CliError::InvalidValue { flag: 's', .. })
+        ));
     }
 
     #[test]
     fn unknown_option_is_an_error_naming_it() {
         let err = parse(["-z"].map(OsString::from)).unwrap_err();
         assert_eq!(err.to_string(), "unknown argument 'z'");
+    }
+
+    #[test]
+    fn missing_value_is_an_error() {
+        let err = parse(["-s"].map(OsString::from)).unwrap_err();
+        assert_eq!(err, CliError::MissingValue('s'));
     }
 
     #[test]
