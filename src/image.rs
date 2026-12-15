@@ -130,7 +130,7 @@ pub enum Source {
 }
 
 impl Source {
-    fn decode(&self) -> Result<Image, ImageError> {
+    pub fn decode(&self) -> Result<Image, ImageError> {
         match self {
             Self::File(path) => decode(&std::fs::read(path)?, Some(path)),
             Self::Memory(bytes) => decode(bytes, None),

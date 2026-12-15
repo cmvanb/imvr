@@ -672,3 +672,367 @@ fn template(text: &str, effects: &mut Vec<Effect>) -> Option<Template> {
         .map_err(|err| effects.push(Effect::Log(format!("{err}: {text}"))))
         .ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ::image::{Rgba, RgbaImage};
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::keys::Modifiers;
+    use crate::types::Rgb;
+
+    const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
+    const LIME: Rgb = Rgb { r: 0, g: 255, b: 0 };
+    const BLUE: Rgb = Rgb { r: 0, g: 0, b: 255 };
+    const WHITE: Rgb = Rgb {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    const YELLOW: Rgb = Rgb {
+        r: 255,
+        g: 255,
+        b: 0,
+    };
+
+    // A 64x64 image fitted into this window is scaled by 1.5 to 96x96 and
+    // spans x 16..112. At actual size it spans x 32..96, y 16..80.
+    const WIDTH: u32 = 128;
+    const HEIGHT: u32 = 96;
+
+    fn rgba(color: Rgb) -> Rgba<u8> {
+        Rgba([color.r, color.g, color.b, 255])
+    }
+
+    struct Fixture {
+        _dir: TempDir,
+        path: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().canonicalize().unwrap();
+            Self { _dir: dir, path }
+        }
+
+        fn save(&self, name: &str, image: &RgbaImage) -> PathBuf {
+            let path = self.path.join(name);
+            image.save(&path).unwrap();
+            path
+        }
+
+        fn png(&self, name: &str, color: Rgb) -> PathBuf {
+            self.save(name, &RgbaImage::from_pixel(64, 64, rgba(color)))
+        }
+
+        /// `a1.png` to `a5.png`: red, lime, blue, white, yellow. Written in
+        /// reverse so the playlist has to sort them.
+        fn five(&self) -> Vec<PathBuf> {
+            let colors = [RED, LIME, BLUE, WHITE, YELLOW];
+            let mut paths: Vec<PathBuf> = (1..=5)
+                .rev()
+                .map(|i| self.png(&format!("a{i}.png"), colors[i - 1]))
+                .collect();
+            paths.reverse();
+            paths
+        }
+    }
+
+    fn startup(paths: &[&Path]) -> Startup {
+        let mut playlist = Playlist::new();
+        for path in paths {
+            playlist.add(path, Recursion::from(false));
+        }
+        Startup {
+            options: Options::default(),
+            aliases: Vec::new(),
+            binds: Binds::with_defaults(),
+            playlist,
+            start: None,
+            commands: Vec::new(),
+            stdin_data: None,
+            paths_from_stdin: false,
+        }
+    }
+
+    fn key(keysym: &str, text: &str) -> KeyPress {
+        KeyPress {
+            keycode: 36,
+            keysym: keysym.to_owned(),
+            text: text.to_owned(),
+            modifiers: Modifiers::default(),
+            repeats: true,
+        }
+    }
+
+    /// Plays the event loop's part: carries out effects, steps the clock
+    /// from deadline to deadline, and draws only after a redraw request.
+    struct Harness {
+        viewer: Viewer,
+        now: Instant,
+        title: String,
+        frame: Vec<u8>,
+        redraw: bool,
+        hold_loads: bool,
+        held: Vec<(RequestId, Source)>,
+        effects: Vec<Effect>,
+    }
+
+    impl Harness {
+        fn open(startup: Startup) -> Self {
+            Self::with_font(startup, None)
+        }
+
+        fn with_font(startup: Startup, font: Option<Font>) -> Self {
+            let now = Instant::now();
+            let viewer = Viewer::new(startup, Size::new(WIDTH, HEIGHT), font, 4242, now);
+            let mut h = Self {
+                viewer,
+                now,
+                title: String::new(),
+                frame: vec![0; (WIDTH * HEIGHT * 4) as usize],
+                redraw: false,
+                hold_loads: false,
+                held: Vec::new(),
+                effects: Vec::new(),
+            };
+            h.viewer.start(now);
+            h.settle();
+            h
+        }
+
+        /// Decodes each load at once, unless loads are held.
+        fn settle(&mut self) {
+            for _ in 0..100 {
+                let effects = self.viewer.take_effects();
+                if effects.is_empty() {
+                    return;
+                }
+                for effect in effects {
+                    match effect {
+                        Effect::Load { id, source } if self.hold_loads => {
+                            self.held.push((id, source));
+                        }
+                        Effect::Load { id, source } => {
+                            let result = source.decode();
+                            self.viewer.loaded(Loaded { id, result }, self.now);
+                        }
+                        Effect::SetTitle(title) => self.title = title,
+                        Effect::Redraw => self.redraw = true,
+                        other => self.effects.push(other),
+                    }
+                }
+            }
+            panic!("effects never settled");
+        }
+
+        /// Finishes the oldest held load.
+        fn deliver(&mut self) {
+            let (id, source) = self.held.remove(0);
+            let result = source.decode();
+            self.viewer.loaded(Loaded { id, result }, self.now);
+            self.settle();
+        }
+
+        fn send(&mut self, command: &str) {
+            self.viewer.command(command, self.now);
+            self.settle();
+        }
+
+        fn press(&mut self, key: &KeyPress) {
+            self.viewer.key_pressed(key.clone(), self.now);
+            self.settle();
+        }
+
+        fn release(&mut self, key: &KeyPress) {
+            self.viewer.key_released(key.keycode);
+            self.settle();
+        }
+
+        fn tap(&mut self, keysym: &str, text: &str) {
+            let key = key(keysym, text);
+            self.press(&key);
+            self.release(&key);
+        }
+
+        /// Fires every deadline up to `now + by` at its own instant.
+        fn advance(&mut self, by: Duration) {
+            let end = self.now + by;
+            for _ in 0..10_000 {
+                match self.viewer.deadline().filter(|&due| due <= end) {
+                    Some(due) => {
+                        self.now = self.now.max(due);
+                        self.viewer.tick(self.now);
+                        self.settle();
+                    }
+                    None => {
+                        self.now = end;
+                        return;
+                    }
+                }
+            }
+            panic!("deadline never moved past {end:?}");
+        }
+
+        fn pixel(&mut self, x: u32, y: u32) -> Rgb {
+            let stride = WIDTH as usize * 4;
+            let mut canvas = Canvas::new(&mut self.frame, WIDTH, HEIGHT, stride).unwrap();
+            if std::mem::take(&mut self.redraw) {
+                self.viewer.render(&mut canvas, self.now);
+            }
+            canvas.pixel(x, y)
+        }
+
+        /// The `[index/count]` part of the title.
+        fn position(&self) -> &str {
+            self.title.split(' ').nth(2).unwrap_or_default()
+        }
+
+        fn take(&mut self) -> Vec<Effect> {
+            std::mem::take(&mut self.effects)
+        }
+
+        fn quit_requested(&mut self) -> bool {
+            self.take().iter().any(|e| matches!(e, Effect::Quit))
+        }
+    }
+
+    #[test]
+    fn opens_a_directory_sorted_and_fitted() {
+        let fx = Fixture::new();
+        let paths = fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+
+        let expected = format!(
+            "imvr - [1/5] [64x64] [150%] {} [scale to fit]",
+            paths[0].display()
+        );
+        assert_eq!(h.title, expected);
+        assert_eq!(h.pixel(64, 48), RED);
+    }
+
+    #[test]
+    fn navigation_commands_move_the_selection_and_wrap() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+
+        h.send("next 2");
+        assert_eq!((h.pixel(64, 48), h.position()), (BLUE, "[3/5]"));
+        h.send("goto -1");
+        assert_eq!((h.pixel(64, 48), h.position()), (YELLOW, "[5/5]"));
+        h.send("next");
+        assert_eq!((h.pixel(64, 48), h.position()), (RED, "[1/5]"));
+        h.send("p");
+        assert_eq!((h.pixel(64, 48), h.position()), (YELLOW, "[5/5]"));
+        assert!(!h.quit_requested());
+    }
+
+    #[test]
+    fn closing_after_prev_selects_the_previous_image() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+        h.send("prev");
+
+        h.send("close");
+
+        assert_eq!((h.pixel(64, 48), h.position()), (WHITE, "[4/4]"));
+    }
+
+    #[test]
+    fn open_appends_a_path_and_keeps_the_selection() {
+        let fx = Fixture::new();
+        let paths = fx.five();
+        let mut h = Harness::open(startup(&[&paths[0], &paths[1]]));
+        h.send("next");
+
+        h.send(&format!("open {}", paths[4].display()));
+
+        assert_eq!(h.position(), "[2/3]");
+        assert_eq!(h.viewer.open_files()[2], paths[4].display().to_string());
+    }
+
+    #[test]
+    fn fullscreen_command_asks_the_window() {
+        let fx = Fixture::new();
+        let mut h = Harness::open(startup(&[&fx.png("a.png", RED)]));
+
+        h.send("fullscreen");
+
+        let effects = h.take();
+        assert!(
+            matches!(effects[..], [Effect::ToggleFullscreen]),
+            "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn bind_command_rebinds_a_key() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+
+        h.send("bind x next");
+        h.tap("x", "x");
+
+        assert_eq!(h.position(), "[2/5]");
+    }
+
+    #[test]
+    fn quit_command_quits() {
+        let fx = Fixture::new();
+        let mut h = Harness::open(startup(&[&fx.png("a.png", RED)]));
+        assert!(!h.quit_requested());
+
+        h.send("quit");
+
+        assert!(h.quit_requested());
+    }
+
+    #[test]
+    fn slideshow_steps_each_duration_and_pauses() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut s = startup(&[&fx.path]);
+        s.options.slideshow_duration = 1.0;
+        let mut h = Harness::open(s);
+
+        h.advance(Duration::from_millis(2600));
+        assert_eq!(h.position(), "[3/5]");
+
+        h.send("toggle_playing");
+        h.advance(Duration::from_secs(10));
+        assert_eq!(h.position(), "[3/5]", "paused slideshow kept stepping");
+
+        h.send("toggle_playing");
+        h.advance(Duration::from_millis(399));
+        assert_eq!(
+            h.position(),
+            "[3/5]",
+            "resumed slideshow lost the time shown"
+        );
+        h.advance(Duration::from_millis(1));
+        assert_eq!(h.position(), "[4/5]");
+    }
+
+    #[test]
+    fn result_for_an_image_moved_past_is_ignored() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+        h.hold_loads = true;
+        h.send("next");
+        h.send("next");
+
+        h.deliver();
+        assert_eq!((h.pixel(64, 48), h.position()), (RED, "[3/5]"));
+
+        h.deliver();
+        assert_eq!(h.pixel(64, 48), BLUE);
+    }
+}
