@@ -13,7 +13,7 @@ use crate::command::{Close, Command, Parser, Rotate, Setting, Zoom};
 use crate::config::Options;
 use crate::console::{Console, KeyOutcome};
 use crate::expand::{self, EXPAND_ERROR_TEXT, Snapshot, Template};
-use crate::image::{Image, ImageError, Loaded, Loader, RequestId, Source};
+use crate::image::{Image, Loaded, Loader, RequestId, Source};
 use crate::ipc;
 use crate::keys::{self, Binds};
 use crate::playlist::{Arrival, Entry, Playlist, Recursion, StartOutcome};
@@ -426,7 +426,6 @@ impl App {
                 }
                 self.schedule_frame();
             }
-            Err(ImageError::Superseded) => {}
             Err(err) => {
                 let entry = self
                     .playlist

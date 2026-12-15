@@ -30,9 +30,6 @@ pub enum ImageError {
     /// The data looks like a supported format but is malformed.
     #[error("cannot decode image: {0}")]
     Decode(Box<dyn std::error::Error + Send + Sync>),
-    /// A newer [`Loader::request`] replaced this one before it started.
-    #[error("load superseded by a newer request")]
-    Superseded,
 }
 
 impl From<::image::ImageError> for ImageError {
@@ -120,13 +117,12 @@ pub struct Loaded {
 
 /// Decodes images on a background thread, one at a time.
 ///
-/// Each request yields exactly one [`Loaded`] on the channel returned by
-/// [`Loader::spawn`]. A request that is still waiting when a newer one
-/// arrives is dropped and yields [`ImageError::Superseded`], so rapid
-/// navigation queues at most one decode behind the running one.
+/// Each request that starts decoding yields one [`Loaded`] on the channel
+/// returned by [`Loader::spawn`]. A request that is still waiting when a
+/// newer one arrives is dropped without a result, so rapid navigation
+/// queues at most one decode behind the running one.
 pub struct Loader {
     shared: Arc<Shared>,
-    results: Sender<Loaded>,
     next_id: u64,
 }
 
@@ -156,15 +152,11 @@ impl Loader {
             state: Mutex::new(State::default()),
             wake: Condvar::new(),
         });
-        let worker = (Arc::clone(&shared), results.clone());
+        let worker = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("image-loader".to_owned())
-            .spawn(move || work(&worker.0, &worker.1))?;
-        let loader = Self {
-            shared,
-            results,
-            next_id: 0,
-        };
+            .spawn(move || work(&worker, &results))?;
+        let loader = Self { shared, next_id: 0 };
         Ok((loader, channel))
     }
 
@@ -173,14 +165,8 @@ impl Loader {
     pub fn request(&mut self, source: Source) -> RequestId {
         let id = RequestId(self.next_id);
         self.next_id += 1;
-        let replaced = self.shared.lock().pending.replace((id, source));
+        self.shared.lock().pending = Some((id, source));
         self.shared.wake.notify_one();
-        if let Some((old, _)) = replaced {
-            let _ = self.results.send(Loaded {
-                id: old,
-                result: Err(ImageError::Superseded),
-            });
-        }
         id
     }
 }
@@ -724,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn newer_request_supersedes_one_still_waiting() {
+    fn newer_request_replaces_one_still_waiting() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("slow.png");
         let status = std::process::Command::new("mkfifo")
@@ -738,18 +724,15 @@ mod tests {
         // Opening the FIFO for writing returns once the worker opened it for
         // reading; the worker then blocks until the writer closes it.
         let mut writer = std::fs::File::create(&fifo).unwrap();
-        let waiting = loader.request(Source::Memory(Arc::from(png_bytes())));
+        loader.request(Source::Memory(Arc::from(png_bytes())));
         let latest = loader.request(Source::Memory(Arc::from(png_bytes())));
         writer.write_all(&png_bytes()).unwrap();
         drop(writer);
 
-        let mut outcomes: Vec<(RequestId, bool)> = (0..3)
-            .map(|_| results.recv().unwrap())
-            .map(|l| (l.id, matches!(l.result, Err(ImageError::Superseded))))
-            .collect();
-        outcomes.sort_by_key(|(id, _)| id.0);
-        assert_eq!(outcomes, [(busy, false), (waiting, true), (latest, false)]);
-        assert!(results.try_recv().is_err());
+        let answered: Vec<RequestId> = (0..2).map(|_| results.recv().unwrap().id).collect();
+        drop(loader);
+        assert_eq!(answered, [busy, latest]);
+        assert!(results.recv().is_err());
     }
 
     #[test]
