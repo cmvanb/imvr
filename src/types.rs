@@ -180,7 +180,6 @@ pub fn parse_bool(s: &str) -> bool {
 }
 
 /// A decoded image frame: tightly packed, straight-alpha RGBA8 rows.
-#[derive(Clone, PartialEq, Eq)]
 pub struct Bitmap {
     width: u32,
     height: u32,

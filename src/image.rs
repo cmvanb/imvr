@@ -43,7 +43,7 @@ impl From<::image::ImageError> for ImageError {
 }
 
 /// One frame of an image and how long it stays on screen.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Frame {
     /// The frame's pixels, already oriented.
     pub bitmap: Bitmap,
@@ -52,10 +52,10 @@ pub struct Frame {
 }
 
 /// A decoded image: one frame, or several for an animation.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Image {
     frames: Vec<Frame>,
-    vector: Option<Arc<usvg::Tree>>,
+    vector: Option<usvg::Tree>,
 }
 
 impl Image {
@@ -79,12 +79,12 @@ impl Image {
     /// The vector drawing of an SVG, to draw sharp at any zoom. Its only
     /// frame holds the drawing rendered at its own size.
     pub fn vector(&self) -> Option<&usvg::Tree> {
-        self.vector.as_deref()
+        self.vector.as_ref()
     }
 }
 
 /// Where the loader reads an image from.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum Source {
     /// A file on disk.
     File(PathBuf),
@@ -358,7 +358,7 @@ fn svg(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
             bitmap,
             delay: Duration::ZERO,
         }],
-        vector: Some(Arc::new(tree)),
+        vector: Some(tree),
     })
 }
 
