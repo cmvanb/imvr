@@ -215,15 +215,6 @@ pub enum Rotate {
     By(f64),
 }
 
-impl FromStr for Command {
-    type Err = CommandError;
-
-    /// Parses one command by its full name, without resolving aliases.
-    fn from_str(command: &str) -> Result<Self, Self::Err> {
-        Self::from_tokens(command, &scan(command)?)
-    }
-}
-
 impl Command {
     fn from_tokens(command: &str, tokens: &[Token]) -> Result<Self, CommandError> {
         let name = tokens.first().ok_or(CommandError::Empty)?;
@@ -471,7 +462,7 @@ mod tests {
     }
 
     fn parse(command: &str) -> Result<Command, CommandError> {
-        command.parse()
+        Parser::new().parse(command)
     }
 
     #[test]
@@ -941,14 +932,6 @@ mod tests {
         assert_eq!(
             parser.parse("ping"),
             Err(CommandError::AliasCycle("ping".into()))
-        );
-    }
-
-    #[test]
-    fn parser_reports_unknown_command() {
-        assert_eq!(
-            Parser::new().parse("x"),
-            Err(CommandError::Unknown("x".into()))
         );
     }
 
