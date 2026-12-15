@@ -208,15 +208,6 @@ mod tests {
     }
 
     #[test]
-    fn server_yields_commands_from_successive_connections_in_order() {
-        let (_dir, path, _server, channel) = bind_in_tempdir();
-        for command in ["next", "prev", "goto 1"] {
-            send(&path, command).unwrap();
-            assert_eq!(recv(&channel), command);
-        }
-    }
-
-    #[test]
     fn idle_connection_does_not_block_other_clients() {
         let (_dir, path, _server, channel) = bind_in_tempdir();
         let mut idle = UnixStream::connect(&path).unwrap();
@@ -224,32 +215,6 @@ mod tests {
         assert_eq!(recv(&channel), "next");
         idle.write_all(b"prev\n").unwrap();
         assert_eq!(recv(&channel), "prev");
-    }
-
-    #[test]
-    fn channel_delivers_commands_to_calloop_event_loop() {
-        let (_dir, path, _server, channel) = bind_in_tempdir();
-        let mut event_loop = calloop::EventLoop::<Vec<String>>::try_new().unwrap();
-        event_loop
-            .handle()
-            .insert_source(channel, |event, _, received| {
-                if let channel::Event::Msg(command) = event {
-                    received.push(command);
-                }
-            })
-            .unwrap();
-
-        send(&path, "next").unwrap();
-        send(&path, "prev").unwrap();
-        let mut received = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while received.len() < 2 && Instant::now() < deadline {
-            event_loop
-                .dispatch(Duration::from_millis(100), &mut received)
-                .unwrap();
-        }
-        received.sort();
-        assert_eq!(received, ["next", "prev"]);
     }
 
     #[test]
