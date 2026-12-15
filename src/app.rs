@@ -277,7 +277,7 @@ impl WindowApp for App {
                     self.viewport.pan(dx, dy, image);
                 }
             }
-            WindowEvent::Scrolled { x, y, dy, .. } => {
+            WindowEvent::Scrolled { x, y, dy } => {
                 if let Some(image) = self.image_size() {
                     self.viewport
                         .zoom(image, ZoomAnchor::Point { x, y }, -dy as i32);

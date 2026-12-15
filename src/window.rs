@@ -116,8 +116,6 @@ pub enum WindowEvent {
         x: f64,
         /// Pointer y in buffer pixels.
         y: f64,
-        /// Horizontal scroll amount, as reported by the compositor.
-        dx: f64,
         /// Vertical scroll amount, as reported by the compositor; positive scrolls down.
         dy: f64,
     },
@@ -718,7 +716,7 @@ impl PointerHandler for Shell {
         _: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
-        let mut scroll = (0.0, 0.0);
+        let mut scroll = 0.0;
         for event in events {
             if &event.surface != self.window.wl_surface() {
                 continue;
@@ -737,27 +735,19 @@ impl PointerHandler for Shell {
                     self.drag.release()
                 }
                 PointerEventKind::Press { .. } | PointerEventKind::Release { .. } => {}
-                PointerEventKind::Axis {
-                    horizontal,
-                    vertical,
-                    ..
-                } => {
-                    scroll.0 += horizontal.absolute;
-                    scroll.1 += vertical.absolute;
-                }
+                PointerEventKind::Axis { vertical, .. } => scroll += vertical.absolute,
             }
             self.pointer_position = event.position;
         }
         if let Some((dx, dy)) = self.drag.take() {
             self.events.push_back(WindowEvent::Dragged { dx, dy });
         }
-        if scroll != (0.0, 0.0) {
+        if scroll != 0.0 {
             let factor = self.scale.factor();
             self.events.push_back(WindowEvent::Scrolled {
                 x: self.pointer_position.0 * factor,
                 y: self.pointer_position.1 * factor,
-                dx: scroll.0,
-                dy: scroll.1,
+                dy: scroll,
             });
         }
     }
