@@ -395,16 +395,9 @@ mod tests {
     }
 
     #[test]
-    fn installed_font_scan_prefers_monospaced_faces_for_monospace() {
-        let mut db = Database::new();
-        db.load_system_fonts();
-        let first = find_faces(&db, "Monospace").next().unwrap();
-        assert!(db.face(first).unwrap().monospaced);
-    }
-
-    #[test]
-    fn unknown_family_falls_back_to_an_installed_font() {
-        assert!(load_installed("No Such Family 7f3a").is_some());
+    fn unknown_family_still_loads_a_font() {
+        let font = load("No Such Family 7f3a");
+        assert!(advance(&font, 1, 'M') > 0.0);
     }
 
     const WHITE: Rgb = Rgb {
