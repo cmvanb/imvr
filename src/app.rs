@@ -129,7 +129,7 @@ struct App {
     loader: Loader,
     handle: LoopHandle<'static, App>,
     signal: LoopSignal,
-    /// The one timer, due at the viewer's deadline.
+    /// The timer due at the viewer's deadline.
     timer: Option<(Instant, RegistrationToken)>,
     _ipc: Option<ipc::Server>,
 }
