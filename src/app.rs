@@ -425,19 +425,17 @@ impl App {
                 self.schedule_frame();
             }
             Err(err) => {
-                let entry = self
-                    .playlist
-                    .current()
-                    .map(ToString::to_string)
-                    .unwrap_or_default();
-                if entry == "-" {
-                    self.stdin_data = None;
-                    log("Failed to load image from stdin.");
-                } else {
-                    log(&format!(
-                        "Failed to open {entry}: {:#}",
+                match self.playlist.current() {
+                    Some(Entry::Stdin) => {
+                        self.stdin_data = None;
+                        log("Failed to load image from stdin.");
+                    }
+                    Some(Entry::File(path)) => log(&format!(
+                        "Failed to open {}: {:#}",
+                        path.display(),
                         anyhow::Error::from(err)
-                    ));
+                    )),
+                    None => {}
                 }
                 self.playlist.remove(self.playlist.index());
             }
