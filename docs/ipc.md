@@ -11,8 +11,7 @@ The socket path for the viewer with process id `PID`:
 $XDG_RUNTIME_DIR/imvr-PID.sock
 ```
 
-Without `XDG_RUNTIME_DIR`, the path is `/tmp/imvr-PID.sock`. An empty
-`XDG_RUNTIME_DIR` gives `/imvr-PID.sock`.
+If `XDG_RUNTIME_DIR` is unset or empty, the path is `/tmp/imvr-PID.sock`.
 
 - imvr creates the socket at startup and removes it at exit.
 - imvr replaces a socket file that no server answers on.

@@ -32,16 +32,16 @@ pub enum IpcError {
 
 /// Returns the socket path of the imvr instance with process id
 /// `pid`: `$XDG_RUNTIME_DIR/imvr-$PID.sock`, or `/tmp/imvr-$PID.sock` when
-/// `XDG_RUNTIME_DIR` is unset.
+/// `XDG_RUNTIME_DIR` is unset or empty.
 pub fn socket_path(pid: u32) -> PathBuf {
     socket_path_in(std::env::var_os("XDG_RUNTIME_DIR").as_deref(), pid)
 }
 
 fn socket_path_in(runtime_dir: Option<&OsStr>, pid: u32) -> PathBuf {
-    // Concatenate so an empty XDG_RUNTIME_DIR yields "/imvr-$PID.sock".
-    let mut path = runtime_dir.unwrap_or(OsStr::new("/tmp")).to_os_string();
-    path.push(format!("/imvr-{pid}.sock"));
-    PathBuf::from(path)
+    let dir = runtime_dir
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or(OsStr::new("/tmp"));
+    Path::new(dir).join(format!("imvr-{pid}.sock"))
 }
 
 /// A listening IPC socket. Commands from clients arrive on the
@@ -178,8 +178,13 @@ mod tests {
     }
 
     #[test]
-    fn socket_path_falls_back_to_tmp() {
-        assert_eq!(socket_path_in(None, 7), PathBuf::from("/tmp/imvr-7.sock"));
+    fn socket_path_falls_back_to_tmp_when_runtime_dir_is_unset_or_empty() {
+        for runtime_dir in [None, Some(OsStr::new(""))] {
+            assert_eq!(
+                socket_path_in(runtime_dir, 7),
+                PathBuf::from("/tmp/imvr-7.sock")
+            );
+        }
     }
 
     #[test]
