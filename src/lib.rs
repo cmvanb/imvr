@@ -71,7 +71,7 @@ fn run() -> anyhow::Result<ExitCode> {
             }
             config
         }
-        None => Config::parse(""),
+        None => Config::default(),
     };
 
     let mut options = config.options;
