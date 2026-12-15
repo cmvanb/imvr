@@ -207,23 +207,14 @@ impl Scanner {
         self.chars[start..self.pos].iter().collect()
     }
 
-    /// Consumes a single-quoted string after its opening quote.
-    fn skip_single_quoted(&mut self) -> Result<(), ExpandError> {
+    /// Consumes a quoted string after its opening `quote`, up to the
+    /// matching close. A backslash escapes the next character, except
+    /// inside single quotes.
+    fn skip_quoted(&mut self, quote: char) -> Result<(), ExpandError> {
         loop {
             match self.next() {
-                Some('\'') => return Ok(()),
-                Some(_) => {}
-                None => return Err(ExpandError::Syntax),
-            }
-        }
-    }
-
-    /// Consumes a double-quoted string after its opening quote.
-    fn skip_double_quoted(&mut self) -> Result<(), ExpandError> {
-        loop {
-            match self.next() {
-                Some('"') => return Ok(()),
-                Some('\\') => {
+                Some(c) if c == quote => return Ok(()),
+                Some('\\') if quote != '\'' => {
                     self.next();
                 }
                 Some(_) => {}
@@ -232,13 +223,14 @@ impl Scanner {
         }
     }
 
-    /// Consumes a balanced `( ... )` starting at its opening parenthesis.
-    fn skip_parens(&mut self) -> Result<(), ExpandError> {
+    /// Consumes a group from its `open` character to the matching `close`,
+    /// skipping nested groups, quotes, and escapes.
+    fn skip_group(&mut self, open: char, close: char) -> Result<(), ExpandError> {
         let mut depth = 0usize;
         loop {
             match self.next() {
-                Some('(') => depth += 1,
-                Some(')') => {
+                Some(c) if c == open => depth += 1,
+                Some(c) if c == close => {
                     depth -= 1;
                     if depth == 0 {
                         return Ok(());
@@ -247,22 +239,7 @@ impl Scanner {
                 Some('\\') => {
                     self.next();
                 }
-                Some('\'') => self.skip_single_quoted()?,
-                Some('"') => self.skip_double_quoted()?,
-                Some(_) => {}
-                None => return Err(ExpandError::Syntax),
-            }
-        }
-    }
-
-    /// Consumes a backquoted command after its opening backquote.
-    fn skip_backquoted(&mut self) -> Result<(), ExpandError> {
-        loop {
-            match self.next() {
-                Some('`') => return Ok(()),
-                Some('\\') => {
-                    self.next();
-                }
+                Some(quote @ ('\'' | '"')) => self.skip_quoted(quote)?,
                 Some(_) => {}
                 None => return Err(ExpandError::Syntax),
             }
@@ -274,28 +251,15 @@ impl Scanner {
         let start = self.pos - 1;
         match self.peek() {
             Some('(') => {
-                self.skip_parens()?;
+                self.skip_group('(', ')')?;
                 word.pieces.push(Piece::Shell {
                     raw: self.raw(start),
                     quoted,
                 });
             }
             Some('{') => {
-                self.next();
-                let inner = self.pos;
-                loop {
-                    match self.next() {
-                        Some('}') => break,
-                        Some('\\') => {
-                            self.next();
-                        }
-                        Some('\'') => self.skip_single_quoted()?,
-                        Some('"') => self.skip_double_quoted()?,
-                        Some(_) => {}
-                        None => return Err(ExpandError::Syntax),
-                    }
-                }
-                let name: String = self.chars[inner..self.pos - 1].iter().collect();
+                self.skip_group('{', '}')?;
+                let name: String = self.chars[start + 2..self.pos - 1].iter().collect();
                 if name.is_empty() {
                     return Err(ExpandError::Syntax);
                 }
@@ -329,7 +293,7 @@ impl Scanner {
 
     fn backquote(&mut self, word: &mut Word, quoted: bool) -> Result<(), ExpandError> {
         let start = self.pos - 1;
-        self.skip_backquoted()?;
+        self.skip_quoted('`')?;
         word.pieces.push(Piece::Shell {
             raw: self.raw(start),
             quoted,
@@ -675,6 +639,11 @@ mod tests {
     #[test]
     fn command_substitution_runs_in_a_shell() {
         assert_eq!(expand("$(echo hi; echo) `echo there`"), "hi there");
+    }
+
+    #[test]
+    fn braces_nest_inside_parameter_expansion() {
+        assert_eq!(expand("${imvr_nope:-{z}}"), "{z}");
     }
 
     #[test]
