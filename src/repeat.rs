@@ -10,7 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::window::KeyPress;
+use crate::keys::KeyPress;
 
 /// The compositor's key repeat setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -15,13 +15,13 @@ use crate::console::{Console, KeyOutcome};
 use crate::expand::{self, EXPAND_ERROR_TEXT, Snapshot, Template};
 use crate::image::{Image, Loaded, Loader, RequestId, Source};
 use crate::ipc;
-use crate::keys::{self, Binds};
+use crate::keys::{self, Binds, KeyPress};
 use crate::playlist::{Arrival, Entry, Playlist, Recursion, StartOutcome};
 use crate::render::{self, Canvas, Texture};
 use crate::repeat::{KeyRepeat, RepeatRate};
 use crate::text::{self, Font, Overlay, OverlayPosition};
 use crate::viewport::{Size, Viewport, ZoomAnchor};
-use crate::window::{KeyPress, Window, WindowApp, WindowEvent, WindowOptions};
+use crate::window::{Window, WindowApp, WindowEvent, WindowOptions};
 
 /// Everything the viewer needs at startup, already merged from the config
 /// file and the command line.

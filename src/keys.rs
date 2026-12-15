@@ -46,6 +46,21 @@ pub struct Modifiers {
     pub shift: bool,
 }
 
+/// A key press, decoded through the compositor's keymap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyPress {
+    /// The raw evdev keycode; the matching release carries the same value.
+    pub keycode: u32,
+    /// The xkb keysym name, for example `a`, `A`, `Return`, or `Left`.
+    pub keysym: String,
+    /// The UTF-8 text the key produces, empty when it produces none.
+    pub text: String,
+    /// Ctrl, Alt, and Shift as they were when the key went down.
+    pub modifiers: Modifiers,
+    /// The keymap marks this key as repeating while held.
+    pub repeats: bool,
+}
+
 /// Describes a key press the way binds name keys, such as `q`,
 /// `Shift+G`, or `Ctrl+Meta+Shift+x`, from the held modifiers and the xkb
 /// keysym name. Returns `None` for a modifier key pressed on its own.

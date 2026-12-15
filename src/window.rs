@@ -37,7 +37,7 @@ use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_s
 use wayland_client::{ConnectError, Connection, DispatchError, EventQueue, Proxy, QueueHandle};
 use xkbcommon::xkb;
 
-use crate::keys::Modifiers;
+use crate::keys::{KeyPress, Modifiers};
 use crate::repeat::RepeatRate;
 
 const BTN_LEFT: u32 = 0x110;
@@ -829,21 +829,6 @@ impl RedrawGate {
         }
         ready
     }
-}
-
-/// A key press, decoded through the compositor's keymap.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyPress {
-    /// The raw evdev keycode; the matching release carries the same value.
-    pub keycode: u32,
-    /// The xkb keysym name, for example `a`, `A`, `Return`, or `Left`.
-    pub keysym: String,
-    /// The UTF-8 text the key produces, empty when it produces none.
-    pub text: String,
-    /// Ctrl, Alt, and Shift as they were when the key went down.
-    pub modifiers: Modifiers,
-    /// The keymap marks this key as repeating while held.
-    pub repeats: bool,
 }
 
 fn key_press(keymap: Option<&xkb::Keymap>, event: KeyEvent, modifiers: Modifiers) -> KeyPress {
