@@ -402,8 +402,8 @@ impl Shell {
             return Ok(());
         }
         let (width, height) = self.buffer_size();
-        let stride = width as usize * 4;
-        let index = self.free_buffer(width, height, stride)?;
+        let stride = width * 4;
+        let index = self.free_buffer(to_i32(width), to_i32(height), to_i32(stride))?;
         let buffer = &self.buffers[index];
         let Some(pixels) = buffer.canvas(&mut self.pool) else {
             return Ok(());
@@ -412,7 +412,7 @@ impl Shell {
             pixels,
             width,
             height,
-            stride,
+            stride: stride as usize,
         });
 
         let surface = self.window.wl_surface();
@@ -430,15 +430,9 @@ impl Shell {
         Ok(())
     }
 
-    fn free_buffer(
-        &mut self,
-        width: u32,
-        height: u32,
-        stride: usize,
-    ) -> Result<usize, WindowError> {
-        self.buffers.retain(|buffer| {
-            buffer.height() == to_i32(height) && buffer.stride() as usize == stride
-        });
+    fn free_buffer(&mut self, width: i32, height: i32, stride: i32) -> Result<usize, WindowError> {
+        self.buffers
+            .retain(|buffer| buffer.height() == height && buffer.stride() == stride);
         let pool = &mut self.pool;
         if let Some(index) = self
             .buffers
@@ -447,12 +441,9 @@ impl Shell {
         {
             return Ok(index);
         }
-        let (buffer, _) = self.pool.create_buffer(
-            to_i32(width),
-            to_i32(height),
-            to_i32(stride as u32),
-            wl_shm::Format::Xrgb8888,
-        )?;
+        let (buffer, _) =
+            self.pool
+                .create_buffer(width, height, stride, wl_shm::Format::Xrgb8888)?;
         self.buffers.push(buffer);
         Ok(self.buffers.len() - 1)
     }
