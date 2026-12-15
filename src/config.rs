@@ -353,13 +353,13 @@ impl Options {
     }
 }
 
-/// Reads a leading decimal number the way C `strtod` does, or 0.
+/// Reads the longest leading finite decimal number, or 0 when there is none.
 fn leading_float(s: &str) -> f64 {
     let t = s.trim_start_matches(is_c_space);
     (1..=t.len())
         .rev()
         .filter(|&end| t.is_char_boundary(end))
-        .find_map(|end| t[..end].parse().ok())
+        .find_map(|end| t[..end].parse().ok().filter(|n: &f64| n.is_finite()))
         .unwrap_or(0.0)
 }
 
@@ -633,9 +633,13 @@ mod tests {
     }
 
     #[test]
-    fn slideshow_duration_without_number_is_zero() {
-        let o = options("slideshow_duration = 3\nslideshow_duration = fast\n");
-        assert_eq!(o.slideshow_duration, 0.0);
+    fn slideshow_duration_without_finite_number_is_zero() {
+        for value in ["fast", "inf", "nan"] {
+            let o = options(&format!(
+                "slideshow_duration = 3\nslideshow_duration = {value}\n"
+            ));
+            assert_eq!(o.slideshow_duration, 0.0, "{value}");
+        }
     }
 
     #[test]

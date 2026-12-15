@@ -561,7 +561,9 @@ impl App {
         if !self.playing || self.slideshow.duration <= 0.0 {
             return;
         }
-        let duration = Duration::from_secs_f64(self.slideshow.duration);
+        let Ok(duration) = Duration::try_from_secs_f64(self.slideshow.duration) else {
+            return;
+        };
         let left = duration.saturating_sub(self.slideshow.elapsed(now));
         self.slideshow_timer = self.arm(now + left, |app| {
             app.slideshow_timer = None;
