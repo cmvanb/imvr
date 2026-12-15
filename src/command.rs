@@ -327,7 +327,7 @@ impl Command {
     }
 }
 
-const BUILTIN_ALIASES: [(&str, &str); 11] = [
+const BUILTIN_ALIASES: [(&str, &str); 8] = [
     ("q", "quit"),
     ("n", "next"),
     ("p", "prev"),
@@ -336,9 +336,6 @@ const BUILTIN_ALIASES: [(&str, &str); 11] = [
     ("o", "open"),
     ("bg", "background"),
     ("ss", "slideshow"),
-    ("select_rel", "next"),
-    ("select_abs", "goto"),
-    ("scaling_method", "scaling"),
 ];
 
 /// Parses commands, resolving built-in aliases and user aliases.
@@ -818,9 +815,6 @@ mod tests {
             "o a.png",
             "bg checks",
             "ss +1",
-            "select_rel -1",
-            "select_abs -1",
-            "scaling_method next",
         ]
         .iter()
         .map(|c| parser.parse(c).unwrap())
@@ -839,9 +833,6 @@ mod tests {
                 },
                 Command::Background(Background::Checks),
                 Command::Slideshow(Slideshow::Adjust(1)),
-                Command::Next(-1),
-                Command::Goto(-1),
-                Command::Scaling(Setting::Next),
             ]
         );
     }

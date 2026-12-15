@@ -27,14 +27,14 @@ Commands come from four places, and all of them use the same parser:
 
 | Command | Arguments | Built-in aliases |
 | --- | --- | --- |
-| [`next`](#next) | `[offset]` | `n`, `select_rel` |
+| [`next`](#next) | `[offset]` | `n` |
 | [`prev`](#prev) | `[offset]` | `p` |
-| [`goto`](#goto) | `<index>` | `g`, `select_abs` |
+| [`goto`](#goto) | `<index>` | `g` |
 | [`pan`](#pan) | `<x> <y>` | |
 | [`zoom`](#zoom) | `<amount>`, `<percent>%`, or `actual` | `z` |
 | [`rotate`](#rotate) | `to <angle>` or `by <angle>` | |
 | [`flip`](#flip) | `horizontal` or `vertical` | |
-| [`scaling`](#scaling) | `none`, `shrink`, `full`, `crop`, or `next` | `scaling_method` |
+| [`scaling`](#scaling) | `none`, `shrink`, `full`, `crop`, or `next` | |
 | [`upscaling`](#upscaling) | `linear`, `nearest_neighbour`, or `next` | |
 | [`slideshow`](#slideshow) | `+<seconds>`, `-<seconds>`, or `<seconds>` | `ss` |
 | [`background`](#background) | `checks` or a hex color | `bg` |
@@ -261,9 +261,6 @@ The built-in aliases are fixed in `BUILTIN_ALIASES` in `src/command.rs`:
 | `o` | `open` |
 | `bg` | `background` |
 | `ss` | `slideshow` |
-| `select_rel` | `next` |
-| `select_abs` | `goto` |
-| `scaling_method` | `scaling` |
 
 User aliases come from the `[aliases]` section of the config file.
 The parser resolves a name in this order:
