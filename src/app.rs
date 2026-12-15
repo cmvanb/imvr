@@ -436,7 +436,10 @@ impl App {
                     self.stdin_data = None;
                     log("Failed to load image from stdin.");
                 } else {
-                    log(&format!("Failed to open {entry}: {err}"));
+                    log(&format!(
+                        "Failed to open {entry}: {:#}",
+                        anyhow::Error::from(err)
+                    ));
                 }
                 self.playlist.remove(self.playlist.index());
             }

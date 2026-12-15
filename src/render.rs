@@ -3,7 +3,8 @@
 use rayon::prelude::*;
 use thiserror::Error;
 
-use crate::types::{Background, Bitmap, Rgb, Upscaling};
+use crate::image::Bitmap;
+use crate::types::{Background, Rgb, Upscaling};
 use crate::viewport::{Size, Viewport};
 
 /// A pixel buffer that cannot hold the frame it claims to.

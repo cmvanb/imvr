@@ -179,46 +179,6 @@ pub fn parse_bool(s: &str) -> bool {
     matches!(s, "1" | "yes" | "true" | "on")
 }
 
-/// A decoded image frame: tightly packed, straight-alpha RGBA8 rows.
-pub struct Bitmap {
-    width: u32,
-    height: u32,
-    pixels: Vec<u8>,
-}
-
-impl Bitmap {
-    /// Wraps `pixels`, which must hold exactly `width * height * 4` bytes.
-    pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, ParseError> {
-        if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
-            return Err(ParseError::new("bitmap size", &format!("{width}x{height}")));
-        }
-        Ok(Self {
-            width,
-            height,
-            pixels,
-        })
-    }
-
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
-    /// RGBA8 bytes, row-major, no padding.
-    pub fn pixels(&self) -> &[u8] {
-        &self.pixels
-    }
-}
-
-impl fmt::Debug for Bitmap {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Bitmap({}x{})", self.width, self.height)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,10 +264,5 @@ mod tests {
             .map(|s| parse_bool(s))
             .collect();
         assert_eq!(truthy, [true, true, true, true, false, false]);
-    }
-
-    #[test]
-    fn bitmap_rejects_pixel_buffer_of_wrong_size() {
-        assert!(Bitmap::new(2, 2, vec![0; 15]).is_err());
     }
 }

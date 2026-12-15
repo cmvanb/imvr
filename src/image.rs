@@ -1,10 +1,10 @@
 //! Image decoding and background loading.
 
-use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+use std::{fmt, io};
 
 use ::image::codecs::gif::GifDecoder;
 use ::image::codecs::png::PngDecoder;
@@ -16,20 +16,16 @@ use resvg::tiny_skia;
 use resvg::usvg::{self, fontdb};
 use thiserror::Error;
 
-use crate::types::Bitmap;
-
 /// Why an image could not be loaded.
 #[derive(Debug, Error)]
 pub enum ImageError {
-    /// The data is in no supported format.
     #[error("unsupported image format")]
     Unsupported,
-    /// The file could not be read.
-    #[error("cannot read image: {0}")]
+    #[error("cannot read image")]
     Io(#[from] io::Error),
     /// The data looks like a supported format but is malformed.
-    #[error("cannot decode image: {0}")]
-    Decode(Box<dyn std::error::Error + Send + Sync>),
+    #[error("cannot decode image")]
+    Decode(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl From<::image::ImageError> for ImageError {
@@ -39,6 +35,47 @@ impl From<::image::ImageError> for ImageError {
             ::image::ImageError::Unsupported(_) => Self::Unsupported,
             e => Self::Decode(Box::new(e)),
         }
+    }
+}
+
+/// A decoded image frame: tightly packed, straight-alpha RGBA8 rows.
+pub struct Bitmap {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+impl Bitmap {
+    /// Wraps `pixels`, which must hold exactly `width * height * 4` bytes.
+    pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, ImageError> {
+        if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+            let message = format!("pixel data does not fill {width}x{height}");
+            return Err(ImageError::Decode(message.into()));
+        }
+        Ok(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// RGBA8 bytes, row-major, no padding.
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
+impl fmt::Debug for Bitmap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Bitmap({}x{})", self.width, self.height)
     }
 }
 
@@ -267,10 +304,8 @@ fn heif(bytes: &[u8]) -> Result<Image, ImageError> {
         .flat_map(|line| &line[..row])
         .copied()
         .collect();
-    let bitmap = Bitmap::new(plane.width, plane.height, pixels)
-        .map_err(|e| ImageError::Decode(Box::new(e)))?;
     Image::from_frames(vec![Frame {
-        bitmap,
+        bitmap: Bitmap::new(plane.width, plane.height, pixels)?,
         delay: Duration::ZERO,
     }])
 }
@@ -314,8 +349,7 @@ fn jpeg_xl(bytes: &[u8]) -> Result<Image, ImageError> {
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
                 .collect();
             Ok(Frame {
-                bitmap: Bitmap::new(width, height, pixels)
-                    .map_err(|e| ImageError::Decode(Box::new(e)))?,
+                bitmap: Bitmap::new(width, height, pixels)?,
                 delay: seconds_per_tick.map_or(Duration::ZERO, |s| {
                     Duration::from_secs_f64(s * f64::from(render.duration()))
                 }),
@@ -351,11 +385,9 @@ fn svg(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
     let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
         .ok_or_else(|| ImageError::Decode("SVG has an empty size".into()))?;
     resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
-    let bitmap = Bitmap::new(size.width(), size.height(), pixmap.take_demultiplied())
-        .map_err(|e| ImageError::Decode(Box::new(e)))?;
     Ok(Image {
         frames: vec![Frame {
-            bitmap,
+            bitmap: Bitmap::new(size.width(), size.height(), pixmap.take_demultiplied())?,
             delay: Duration::ZERO,
         }],
         vector: Some(tree),
@@ -400,7 +432,7 @@ fn animated<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Image, ImageError>
 
 fn to_bitmap(image: ::image::RgbaImage) -> Result<Bitmap, ImageError> {
     let (width, height) = image.dimensions();
-    Bitmap::new(width, height, image.into_raw()).map_err(|e| ImageError::Decode(Box::new(e)))
+    Bitmap::new(width, height, image.into_raw())
 }
 
 #[cfg(test)]
@@ -726,6 +758,16 @@ mod tests {
         let result = Source::File(dir.path().join("missing.png")).decode();
 
         assert!(matches!(result, Err(ImageError::Io(_))));
+    }
+
+    #[test]
+    fn bitmap_of_wrong_size_is_a_decode_error_naming_its_cause_once() {
+        let error = Bitmap::new(2, 2, vec![0; 15]).unwrap_err();
+
+        assert_eq!(
+            format!("{:#}", anyhow::Error::from(error)),
+            "cannot decode image: pixel data does not fill 2x2"
+        );
     }
 
     #[test]
