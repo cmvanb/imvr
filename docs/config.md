@@ -132,7 +132,14 @@ The expansion rules:
   as written.
 
 imvr runs `sh` only for a template that needs it. The default templates
-expand without a shell. A template that fails to parse or to expand shows
+expand without a shell.
+
+> [!WARNING]
+> A template that needs `sh`, such as one with `$(...)`, runs a shell on
+> every title update and overlay redraw. The viewer waits for the shell to
+> finish, so a slow command freezes the viewer.
+
+A template that fails to parse or to expand shows
 `error expanding text`. A parse failure also logs the reason at startup.
 
 See [Environment variables](environment.md) for the `imvr_*` variables.
