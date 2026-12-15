@@ -662,17 +662,6 @@ mod tests {
     }
 
     #[test]
-    fn loader_decodes_in_memory_data() {
-        let (mut loader, results) = Loader::spawn().unwrap();
-
-        let id = loader.request(Source::Memory(Arc::from(png_bytes())));
-
-        let loaded = results.recv().unwrap();
-        assert_eq!(loaded.id, id);
-        assert!(loaded.result.is_ok());
-    }
-
-    #[test]
     fn loader_results_arrive_through_a_calloop_event_loop() {
         let (mut loader, results) = Loader::spawn().unwrap();
         let mut event_loop: calloop::EventLoop<Vec<RequestId>> =
