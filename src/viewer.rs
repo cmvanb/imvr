@@ -676,6 +676,7 @@ fn template(text: &str, effects: &mut Vec<Effect>) -> Option<Template> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::time::SystemTime;
 
     use ::image::codecs::gif::GifEncoder;
     use ::image::{Delay, Rgba, RgbaImage};
@@ -1055,6 +1056,32 @@ mod tests {
     }
 
     #[test]
+    fn exec_passes_imvr_variables() {
+        let fx = Fixture::new();
+        let paths = fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+        h.send("scaling none");
+
+        h.send("exec echo \"$imvr_current_index\" > out");
+
+        let effects = h.take();
+        let [Effect::Exec { command, env }] = &effects[..] else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(command, "echo \"$imvr_current_index\" > out");
+        let current_file = paths[0].display().to_string();
+        for (name, value) in [
+            ("imvr_current_index", "1"),
+            ("imvr_file_count", "5"),
+            ("imvr_scaling_mode", "actual size"),
+            ("imvr_current_file", &current_file),
+            ("imvr_pid", "4242"),
+        ] {
+            assert!(env.contains(&(name, value.to_owned())), "{name} in {env:?}");
+        }
+    }
+
+    #[test]
     fn bind_command_rebinds_a_key() {
         let fx = Fixture::new();
         fx.five();
@@ -1067,6 +1094,32 @@ mod tests {
     }
 
     #[test]
+    fn console_runs_a_typed_command() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+        h.send("goto 3");
+
+        h.tap("colon", ":");
+        for c in "goto 1".chars() {
+            let keysym = if c == ' ' {
+                "space".into()
+            } else {
+                c.to_string()
+            };
+            h.tap(&keysym, &c.to_string());
+        }
+        assert_eq!(
+            h.position(),
+            "[3/5]",
+            "typed keys reach the console, not binds"
+        );
+        h.tap("Return", "\r");
+
+        assert_eq!(h.position(), "[1/5]");
+    }
+
+    #[test]
     fn quit_command_quits() {
         let fx = Fixture::new();
         let mut h = Harness::open(startup(&[&fx.png("a.png", RED)]));
@@ -1075,6 +1128,61 @@ mod tests {
         h.send("quit");
 
         assert!(h.quit_requested());
+    }
+
+    #[test]
+    fn start_option_selects_by_index() {
+        let fx = Fixture::new();
+        let paths = fx.five();
+        let mut s = startup(&[&fx.path]);
+        s.start = Some("3".to_owned());
+        s.options.scaling_mode = ScalingMode::None;
+
+        let h = Harness::open(s);
+
+        let expected = format!(
+            "imvr - [3/5] [64x64] [100%] {} [actual size]",
+            paths[2].display()
+        );
+        assert_eq!(h.title, expected);
+    }
+
+    #[test]
+    fn start_at_the_first_image_shows_it() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut s = startup(&[&fx.path]);
+        s.start = Some("1".to_owned());
+
+        let mut h = Harness::open(s);
+
+        assert_eq!(h.pixel(64, 48), RED);
+    }
+
+    #[test]
+    fn without_loop_input_moving_past_the_last_image_quits() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut s = startup(&[&fx.path]);
+        s.options.loop_input = false;
+        let mut h = Harness::open(s);
+
+        h.send("goto -1");
+        assert!(!h.quit_requested());
+        h.send("next");
+
+        assert!(h.quit_requested());
+    }
+
+    #[test]
+    fn open_files_lists_the_entries_left() {
+        let fx = Fixture::new();
+        let paths = fx.five();
+        let mut h = Harness::open(startup(&[&paths[0], &paths[1]]));
+
+        h.send("close");
+
+        assert_eq!(h.viewer.open_files(), [paths[1].display().to_string()]);
     }
 
     #[test]
@@ -1104,6 +1212,40 @@ mod tests {
     }
 
     #[test]
+    fn paths_from_stdin_fill_the_playlist() {
+        let fx = Fixture::new();
+        let paths = fx.five();
+        let mut s = startup(&[]);
+        s.paths_from_stdin = true;
+        let mut h = Harness::open(s);
+
+        h.viewer.path_arrived(paths[1].clone(), h.now);
+        h.viewer.path_arrived(paths[3].clone(), h.now);
+        h.viewer.paths_complete(h.now);
+        h.settle();
+
+        let expected = format!(
+            "imvr - [1/2] [64x64] [150%] {} [scale to fit]",
+            paths[1].display()
+        );
+        assert_eq!(h.title, expected);
+        assert_eq!(h.pixel(64, 48), LIME);
+    }
+
+    #[test]
+    fn image_data_from_stdin_is_shown() {
+        let fx = Fixture::new();
+        let blue = fx.png("blue.png", BLUE);
+        let mut s = startup(&[Path::new("-")]);
+        s.stdin_data = Some(std::fs::read(blue).unwrap().into());
+
+        let mut h = Harness::open(s);
+
+        assert_eq!(h.title, "imvr - [1/1] [64x64] [150%] - [scale to fit]");
+        assert_eq!(h.pixel(64, 48), BLUE);
+    }
+
+    #[test]
     fn flip_and_rotate_turn_the_image() {
         let fx = Fixture::new();
         let mut h = Harness::open(startup(&[&fx.split()]));
@@ -1114,6 +1256,29 @@ mod tests {
 
         h.send("rotate by 180");
         assert_eq!(h.pixel(40, 48), RED);
+    }
+
+    #[test]
+    fn changed_file_reloads_and_keeps_the_view() {
+        let fx = Fixture::new();
+        let path = fx.png("a.png", RED);
+        let mut h = Harness::open(startup(&[&path]));
+        h.send("zoom 10");
+        assert_eq!(h.pixel(64, 48), RED);
+
+        fx.png("a.png", LIME);
+        let later = SystemTime::now() + Duration::from_secs(10);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        h.viewer.poll_modified();
+        h.settle();
+
+        assert_eq!(h.pixel(64, 48), LIME);
+        assert!(h.title.contains(" [222%] "), "{}", h.title);
     }
 
     #[test]
