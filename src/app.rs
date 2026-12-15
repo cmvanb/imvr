@@ -359,7 +359,7 @@ impl App {
         match self.playlist.select_start(spec, arrival) {
             StartOutcome::Pending => return,
             StartOutcome::Selected => {}
-            StartOutcome::Invalid => log(&format!("Invalid starting image: {spec}")),
+            StartOutcome::Invalid => log(&format!("invalid starting image: {spec}")),
         }
         self.start = None;
     }
@@ -428,10 +428,10 @@ impl App {
                 match self.playlist.current() {
                     Some(Entry::Stdin) => {
                         self.stdin_data = None;
-                        log("Failed to load image from stdin.");
+                        log("failed to load image from stdin");
                     }
                     Some(Entry::File(path)) => log(&format!(
-                        "Failed to open {}: {:#}",
+                        "failed to open {}: {:#}",
                         path.display(),
                         anyhow::Error::from(err)
                     )),

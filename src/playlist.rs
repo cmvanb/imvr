@@ -67,7 +67,7 @@ pub enum StartOutcome {
     Selected,
     /// Nothing matches yet; retry after more paths arrive.
     Pending,
-    /// Nothing matches; the viewer logs "Invalid starting image".
+    /// Nothing matches, and no later path can match.
     Invalid,
 }
 
@@ -88,7 +88,7 @@ pub enum StdinRole {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum InputError {
     /// More than one argument is `-`.
-    #[error("Can't read image data from stdin twice")]
+    #[error("can't read image data from stdin twice")]
     StdinDataTwice,
 }
 

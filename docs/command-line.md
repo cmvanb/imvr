@@ -91,7 +91,7 @@ When the file changes, imvr reloads it and keeps the current view.
    end selects the last image.
 
 An index below 1, or a value that matches nothing, logs
-`Invalid starting image: <value>` and leaves the first image selected.
+`invalid starting image: <value>` and leaves the first image selected.
 When paths come from stdin, imvr retries the match as each path arrives.
 
 ## Startup order
@@ -126,4 +126,4 @@ Command line errors print to stderr and exit with status 1.
 | `imvr: unknown argument '<name>'` | An unknown short option, or any long option. `<name>` has no leading dashes. |
 | `imvr: missing value for '-<letter>'` | An option that takes a value is the last argument. |
 | `imvr: -<letter>: invalid value for <option>: <reason>` | A `-b`, `-s`, or `-u` value that the config option rejects, such as `-s fit`. |
-| `imvr: Can't read image data from stdin twice` | `-` appears more than once. |
+| `imvr: can't read image data from stdin twice` | `-` appears more than once. |
