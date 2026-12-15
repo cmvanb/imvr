@@ -76,8 +76,8 @@ An entry before the first section, or in any other section, is an error.
 The [command-line options](command-line.md#options) that override these
 options read their values by the same rules.
 
-- Booleans: `1`, `yes`, `true`, and `on` are true. Any other text is
-  false, including `TRUE`.
+- Booleans: `1`, `yes`, `true`, and `on` are true. `0`, `no`, `false`,
+  and `off` are false. Case matters. Any other text is an invalid value.
 - Integers: imvr reads a leading integer. `800px` reads as 800. Text
   without a leading integer reads as 0.
 - `slideshow_duration` reads a leading decimal number. `2.5s` reads as 2.5.

@@ -16,7 +16,7 @@ pub struct ParseError {
 }
 
 impl ParseError {
-    fn new(kind: &'static str, value: &str) -> Self {
+    pub fn new(kind: &'static str, value: &str) -> Self {
         Self {
             kind,
             value: value.to_owned(),

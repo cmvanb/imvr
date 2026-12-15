@@ -237,7 +237,11 @@ impl Parser {
             "binds" => self.config.binds.push(pair),
             "aliases" => self.config.aliases.push(pair),
             "options" if name == "suppress_default_binds" => {
-                if parse_bool(value) {
+                let suppress = parse_bool(value).map_err(|source| Problem::InvalidValue {
+                    option: name.to_owned(),
+                    source,
+                })?;
+                if suppress {
                     self.config.options.suppress_default_binds = true;
                     // Clearing here also drops binds read earlier in the file.
                     self.config.binds.clear();
@@ -264,15 +268,16 @@ impl Options {
         };
         let int = |value: &str| leading_int(value).map_or(0, |(n, _)| n);
         let size = |value: &str| u32::try_from(int(value).max(0)).unwrap_or(u32::MAX);
+        let boolean = |value| parse_bool(value).map_err(invalid);
         match name {
-            "fullscreen" => self.fullscreen = parse_bool(value),
+            "fullscreen" => self.fullscreen = boolean(value)?,
             "width" => self.width = size(value),
             "height" => self.height = size(value),
-            "overlay" => self.overlay = parse_bool(value),
+            "overlay" => self.overlay = boolean(value)?,
             "upscaling_method" => self.upscaling_method = value.parse().map_err(invalid)?,
-            "recursive" => self.recursive = parse_bool(value),
-            "loop_input" => self.loop_input = parse_bool(value),
-            "list_files_at_exit" => self.list_files_at_exit = parse_bool(value),
+            "recursive" => self.recursive = boolean(value)?,
+            "loop_input" => self.loop_input = boolean(value)?,
+            "list_files_at_exit" => self.list_files_at_exit = boolean(value)?,
             "scaling_mode" => self.scaling_mode = value.parse().map_err(invalid)?,
             "initial_pan" => {
                 let (x, rest) = leading_int(value).unwrap_or((0, value));
@@ -293,7 +298,7 @@ impl Options {
             "overlay_background_alpha" => {
                 self.overlay_background_alpha = parse_alpha(value).map_err(invalid)?;
             }
-            "overlay_position_bottom" => self.overlay_position_bottom = parse_bool(value),
+            "overlay_position_bottom" => self.overlay_position_bottom = boolean(value)?,
             "overlay_font" => self.overlay_font = value.parse().map_err(invalid)?,
             "overlay_text" => self.overlay_text = value.to_owned(),
             "title_text" => self.title_text = value.to_owned(),
@@ -313,9 +318,12 @@ fn leading_float(s: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// `1`, `yes`, `true`, and `on` are true, anything else is false.
-fn parse_bool(s: &str) -> bool {
-    matches!(s, "1" | "yes" | "true" | "on")
+fn parse_bool(s: &str) -> Result<bool, ParseError> {
+    match s {
+        "1" | "yes" | "true" | "on" => Ok(true),
+        "0" | "no" | "false" | "off" => Ok(false),
+        _ => Err(ParseError::new("boolean", s)),
+    }
 }
 
 fn is_c_space(c: char) -> bool {
@@ -452,11 +460,24 @@ mod tests {
         Config::parse(&format!("[options]\n{body}")).options
     }
 
+    /// Whether `line` in `[options]` is rejected as an invalid value and
+    /// leaves every option at its default.
+    fn is_invalid(line: &str) -> bool {
+        let config = Config::parse(&format!("[options]\n{line}\n"));
+        matches!(
+            config.diagnostics[..],
+            [Diagnostic {
+                problem: Problem::InvalidValue { .. },
+                ..
+            }]
+        ) && config.options == Options::default()
+    }
+
     #[test]
-    fn boolean_options_use_truthy_words() {
+    fn boolean_options_are_set() {
         let o = options(
             "fullscreen = yes\noverlay = on\nrecursive = 1\nloop_input = no\n\
-             list_files_at_exit = true\noverlay_position_bottom = TRUE\n",
+             list_files_at_exit = true\noverlay_position_bottom = on\n",
         );
         let got = (
             o.fullscreen,
@@ -466,7 +487,32 @@ mod tests {
             o.list_files_at_exit,
             o.overlay_position_bottom,
         );
-        assert_eq!(got, (true, true, true, false, true, false));
+        assert_eq!(got, (true, true, true, false, true, true));
+    }
+
+    #[test]
+    fn boolean_options_accept_the_listed_words() {
+        let words = [
+            ("1", true),
+            ("yes", true),
+            ("true", true),
+            ("on", true),
+            ("0", false),
+            ("no", false),
+            ("false", false),
+            ("off", false),
+        ];
+        for (word, want) in words {
+            let o = options(&format!("fullscreen = {word}\nloop_input = {word}\n"));
+            assert_eq!((o.fullscreen, o.loop_input), (want, want), "{word}");
+        }
+    }
+
+    #[test]
+    fn junk_boolean_is_invalid() {
+        for value in ["ture", "TRUE", "2", ""] {
+            assert!(is_invalid(&format!("fullscreen = {value}")), "{value}");
+        }
     }
 
     #[test]
@@ -658,6 +704,23 @@ mod tests {
              suppress_default_binds = false\n",
         );
         assert!(config.options.suppress_default_binds);
+    }
+
+    #[test]
+    fn junk_suppress_default_binds_is_invalid_and_keeps_binds() {
+        let config =
+            Config::parse("[binds]\nx = close\n[options]\nsuppress_default_binds = ture\n");
+        assert!(matches!(
+            config.diagnostics[..],
+            [Diagnostic {
+                problem: Problem::InvalidValue { .. },
+                ..
+            }]
+        ));
+        assert_eq!(
+            (config.options.suppress_default_binds, config.binds),
+            (false, pairs(&[("x", "close")]))
+        );
     }
 
     #[test]
