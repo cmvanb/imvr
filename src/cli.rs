@@ -195,12 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn values_read_as_in_the_config_file() {
-        let o = applied(&["-W", "800px"]).unwrap();
-        assert_eq!(o.width, 800);
-    }
-
-    #[test]
     fn absent_flags_keep_config_options() {
         let mut options = Options {
             fullscreen: true,
@@ -212,7 +206,7 @@ mod tests {
 
     #[test]
     fn invalid_value_is_an_error_naming_the_flag() {
-        for (flag, value) in [('s', "fit"), ('t', "2.5s")] {
+        for (flag, value) in [('s', "fit"), ('W', "800px"), ('t', "2.5s")] {
             assert!(
                 matches!(
                     applied(&[&format!("-{flag}"), value]),

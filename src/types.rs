@@ -148,25 +148,6 @@ fn parse_hex(hex: &str, digits: usize) -> Option<u32> {
     u32::from_str_radix(hex, 16).ok()
 }
 
-/// Reads an optionally signed decimal integer after any leading whitespace
-/// and returns it with the text that follows, or `None` when no digit
-/// comes first. A value beyond the `i64` range saturates.
-pub fn leading_int(s: &str) -> Option<(i64, &str)> {
-    let s = s.trim_start();
-    let sign = usize::from(s.starts_with(['+', '-']));
-    let digits = s[sign..].bytes().take_while(u8::is_ascii_digit).count();
-    if digits == 0 {
-        return None;
-    }
-    let end = sign + digits;
-    let saturated = if s.starts_with('-') {
-        i64::MIN
-    } else {
-        i64::MAX
-    };
-    Some((s[..end].parse().unwrap_or(saturated), &s[end..]))
-}
-
 /// What is drawn behind the image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Background {
@@ -254,24 +235,6 @@ mod tests {
     #[test]
     fn alpha_parses_two_hex_digits() {
         assert_eq!(parse_alpha("c3").unwrap(), 0xc3);
-    }
-
-    #[test]
-    fn leading_int_reads_a_signed_prefix_and_returns_the_rest() {
-        assert_eq!(leading_int(" -12px 3"), Some((-12, "px 3")));
-        assert_eq!(leading_int("+7"), Some((7, "")));
-    }
-
-    #[test]
-    fn leading_int_needs_a_digit_first() {
-        assert_eq!(leading_int("px12"), None);
-        assert_eq!(leading_int("-"), None);
-    }
-
-    #[test]
-    fn leading_int_saturates_out_of_range_values() {
-        assert_eq!(leading_int("99999999999999999999"), Some((i64::MAX, "")));
-        assert_eq!(leading_int("-99999999999999999999"), Some((i64::MIN, "")));
     }
 
     #[test]

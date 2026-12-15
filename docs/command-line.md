@@ -33,7 +33,7 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 | `-c` | command | Run the command once the window is open, after the config file is applied. Repeat `-c` to run several commands in the given order. | |
 | `-d` | | Start with the overlay visible. | `overlay` |
 | `-f` | | Start fullscreen. | `fullscreen` |
-| `-H` | integer | Initial window height. | `height` |
+| `-H` | whole number | Initial window height. | `height` |
 | `-i` | text | Wayland app id of the window. The default is `imvr`. | |
 | `-l` | | At exit, print every open path to stdout, one per line. | `list_files_at_exit` |
 | `-n` | path or index | Select this image first. See [Start image](#start-image). | |
@@ -42,7 +42,7 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 | `-t` | seconds | Slideshow duration per image. Decimals are allowed. 0 disables the slideshow. | `slideshow_duration` |
 | `-u` | `linear` or `nearest_neighbour` | Upscaling method. | `upscaling_method` |
 | `-w` | text | Window title template. It expands like `title_text`. | `title_text` |
-| `-W` | integer | Initial window width. | `width` |
+| `-W` | whole number | Initial window width. | `width` |
 | `-x` | | Exit when navigation wraps past either end of the list. | `loop_input` set to false |
 
 The help text that `-h` prints:
@@ -85,10 +85,10 @@ When the file changes, imvr reloads it and keeps the current view.
 
 1. An entry whose canonical path equals the canonical form of the value.
 2. An entry whose file name equals the value.
-3. A leading integer in the value, as a 1-based index. An index past the
-   end selects the last image.
+3. A whole number, as a 1-based index. An index past the end selects the
+   last image.
 
-An index below 1, or a value that matches nothing, logs
+An index below 1, or a value that matches nothing, such as `2nd`, logs
 `invalid starting image: <value>` and leaves the first image selected.
 When paths come from stdin, imvr retries the match as each path arrives.
 
@@ -123,5 +123,5 @@ Command line errors print to stderr and exit with status 1.
 | --- | --- |
 | `imvr: unknown argument '<name>'` | An unknown short option, or any long option. `<name>` has no leading dashes. |
 | `imvr: missing value for '-<letter>'` | An option that takes a value is the last argument. |
-| `imvr: -<letter>: invalid value for <option>: <reason>` | A `-b`, `-s`, or `-u` value that the config option rejects, such as `-s fit`. |
+| `imvr: -<letter>: invalid value for <option>: <reason>` | A value that the config option rejects, such as `-s fit` or `-W 800px`. |
 | `imvr: can't read image data from stdin twice` | `-` appears more than once. |

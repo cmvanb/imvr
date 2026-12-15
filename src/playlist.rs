@@ -10,8 +10,6 @@ use std::time::SystemTime;
 use calloop::channel::Channel;
 use thiserror::Error;
 
-use crate::types::leading_int;
-
 /// One image source in the playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
@@ -325,7 +323,7 @@ impl Playlist {
             self.select(index as i64);
             return StartOutcome::Selected;
         }
-        match (leading_int(spec).map(|(n, _)| n), arrival) {
+        match (spec.parse::<i64>().ok(), arrival) {
             (Some(n), _) if n < 1 => StartOutcome::Invalid,
             (Some(_), Arrival::Complete) if self.entries.is_empty() => StartOutcome::Invalid,
             (Some(n), Arrival::Streaming) if n > self.entries.len() as i64 => StartOutcome::Pending,
@@ -820,7 +818,7 @@ mod tests {
     fn start_rejects_an_unknown_path_or_non_positive_number() {
         let mut playlist = playlist_of(3);
 
-        for spec in ["later.png", "0", "-2"] {
+        for spec in ["later.png", "0", "-2", "2nd"] {
             assert_eq!(
                 playlist.select_start(spec, Arrival::Complete),
                 StartOutcome::Invalid,

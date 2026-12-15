@@ -51,8 +51,8 @@ An entry before the first section, or in any other section, is an error.
 | --- | --- | --- |
 | `background` | `checks` or six hex digits, with an optional `#` | `000000` |
 | `fullscreen` | boolean | `false` |
-| `height` | integer | `720` |
-| `initial_pan` | two integers, in percent | `50 50` |
+| `height` | whole number | `720` |
+| `initial_pan` | two percentages | `50 50` |
 | `list_files_at_exit` | boolean | `false` |
 | `loop_input` | boolean | `true` |
 | `overlay` | boolean | `false` |
@@ -69,22 +69,24 @@ An entry before the first section, or in any other section, is an error.
 | `suppress_default_binds` | boolean | `false` |
 | `title_text` | template | see [Templates](#templates) |
 | `upscaling_method` | `linear` or `nearest_neighbour` | `linear` |
-| `width` | integer | `1280` |
+| `width` | whole number | `1280` |
 
 ### Value rules
 
 The [command-line options](command-line.md#options) that override these
 options read their values by the same rules.
 
+A value that breaks these rules is an
+[invalid value](#diagnostics), such as `800px`, `2.5s`, or `TRUE`.
+
 - Booleans: `1`, `yes`, `true`, and `on` are true. `0`, `no`, `false`,
-  and `off` are false. Case matters. Any other text is an invalid value.
-- Integers: imvr reads a leading integer. `800px` reads as 800. Text
-  without a leading integer reads as 0.
+  and `off` are false. Case matters.
+- `width` and `height` take a whole number, 0 or more.
 - `slideshow_duration` takes a number of seconds, 0 or more. Decimals are
   allowed. A duration of 0 disables the slideshow.
-- `initial_pan` reads two integers. 0 shows the left or top edge of an
-  image larger than the window, 100 the right or bottom edge. With one
-  integer, the vertical factor is 0.
+- `initial_pan` takes two whole numbers from 0 to 100, separated by
+  whitespace. 0 shows the left or top edge of an image larger than the
+  window, 100 the right or bottom edge.
 - `overlay_font` splits on the first `:`. Without `:`, the size is 24. A
   size that is not a whole number is an invalid value. imvr resolves the family with `fc-match`. Without `fc-match`, imvr scans
   the installed fonts. If no font loads, imvr draws neither the overlay

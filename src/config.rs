@@ -7,7 +7,7 @@ use std::{fs, io};
 use thiserror::Error;
 
 use crate::text::FontSpec;
-use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, leading_int, parse_alpha};
+use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, parse_alpha};
 
 /// Where the view centres an image when it is shown, as fractions of the
 /// image size: 0.5 is the middle.
@@ -266,26 +266,23 @@ impl Options {
             option: name.to_owned(),
             source,
         };
-        let int = |value: &str| leading_int(value).map_or(0, |(n, _)| n);
-        let size = |value: &str| u32::try_from(int(value).max(0)).unwrap_or(u32::MAX);
+        let size = |value: &str| {
+            value
+                .parse()
+                .map_err(|_| invalid(ParseError::new("size", value)))
+        };
         let boolean = |value| parse_bool(value).map_err(invalid);
         match name {
             "fullscreen" => self.fullscreen = boolean(value)?,
-            "width" => self.width = size(value),
-            "height" => self.height = size(value),
+            "width" => self.width = size(value)?,
+            "height" => self.height = size(value)?,
             "overlay" => self.overlay = boolean(value)?,
             "upscaling_method" => self.upscaling_method = value.parse().map_err(invalid)?,
             "recursive" => self.recursive = boolean(value)?,
             "loop_input" => self.loop_input = boolean(value)?,
             "list_files_at_exit" => self.list_files_at_exit = boolean(value)?,
             "scaling_mode" => self.scaling_mode = value.parse().map_err(invalid)?,
-            "initial_pan" => {
-                let (x, rest) = leading_int(value).unwrap_or((0, value));
-                self.initial_pan = PanFactor {
-                    x: x as f64 / 100.0,
-                    y: int(rest) as f64 / 100.0,
-                };
-            }
+            "initial_pan" => self.initial_pan = parse_pan(value).map_err(invalid)?,
             "background" => self.background = value.parse().map_err(invalid)?,
             "slideshow_duration" => {
                 self.slideshow_duration = parse_duration(value).map_err(invalid)?;
@@ -315,6 +312,19 @@ fn parse_bool(s: &str) -> Result<bool, ParseError> {
         "1" | "yes" | "true" | "on" => Ok(true),
         "0" | "no" | "false" | "off" => Ok(false),
         _ => Err(ParseError::new("boolean", s)),
+    }
+}
+
+/// Parses two whitespace-separated percentages from 0 to 100.
+fn parse_pan(s: &str) -> Result<PanFactor, ParseError> {
+    let percent = |part: &str| part.parse::<u8>().ok().filter(|&n| n <= 100);
+    let parts: Vec<_> = s.split_whitespace().map(percent).collect();
+    match parts[..] {
+        [Some(x), Some(y)] => Ok(PanFactor {
+            x: f64::from(x) / 100.0,
+            y: f64::from(y) / 100.0,
+        }),
+        _ => Err(ParseError::new("pan", s)),
     }
 }
 
@@ -564,14 +574,21 @@ mod tests {
     }
 
     #[test]
-    fn size_options_read_a_leading_integer() {
-        let o = options("width = 800px\nheight = abc\n");
+    fn size_options_read_a_whole_number() {
+        let o = options("width = 800\nheight = 0\n");
         assert_eq!((o.width, o.height), (800, 0));
     }
 
     #[test]
-    fn negative_size_reads_as_zero() {
-        assert_eq!(options("width = -5\n").width, 0);
+    fn junk_size_is_invalid() {
+        for value in ["800px", "abc", "8.5", "4294967296", ""] {
+            assert!(is_invalid(&format!("width = {value}")), "{value}");
+        }
+    }
+
+    #[test]
+    fn negative_size_is_invalid() {
+        assert!(is_invalid("height = -5"));
     }
 
     #[test]
@@ -581,9 +598,10 @@ mod tests {
     }
 
     #[test]
-    fn initial_pan_with_one_value_sets_y_to_zero() {
-        let o = options("initial_pan = 25\n");
-        assert_eq!(o.initial_pan, PanFactor { x: 0.25, y: 0.0 });
+    fn initial_pan_needs_two_percentages_up_to_100() {
+        for value in ["25", "0 100 50", "101 0", "-1 0", "50% 50%"] {
+            assert!(is_invalid(&format!("initial_pan = {value}")), "{value}");
+        }
     }
 
     #[test]
