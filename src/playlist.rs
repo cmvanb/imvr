@@ -32,13 +32,22 @@ impl fmt::Display for Entry {
 }
 
 /// Whether adding a directory descends into its subdirectories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recursion {
     /// Add only the files directly inside the directory.
-    #[default]
     Flat,
     /// Add files in all nested subdirectories too.
     Recursive,
+}
+
+impl From<bool> for Recursion {
+    fn from(recursive: bool) -> Self {
+        if recursive {
+            Self::Recursive
+        } else {
+            Self::Flat
+        }
+    }
 }
 
 /// Whether more paths may still be added, which decides if a `-n` start

@@ -447,7 +447,8 @@ impl App {
     fn on_stdin_path(&mut self, event: calloop::channel::Event<std::path::PathBuf>) {
         let arrival = match event {
             calloop::channel::Event::Msg(path) => {
-                self.playlist.add(path, self.recursion(false));
+                self.playlist
+                    .add(path, Recursion::from(self.options.recursive));
                 Arrival::Streaming
             }
             calloop::channel::Event::Closed => Arrival::Complete,
@@ -575,14 +576,6 @@ impl App {
         self.shown.as_ref().map(Shown::size)
     }
 
-    fn recursion(&self, recursive: bool) -> Recursion {
-        if recursive || self.options.recursive {
-            Recursion::Recursive
-        } else {
-            Recursion::Flat
-        }
-    }
-
     /// Runs one command, logging it if it does not parse.
     fn run_command(&mut self, text: &str) {
         match self.parser.parse(text) {
@@ -621,7 +614,7 @@ impl App {
                 let words = expand::expand_words(&paths, &self.snapshot(&self.current_file()));
                 match words {
                     Ok(words) => {
-                        let recursion = self.recursion(recursive);
+                        let recursion = Recursion::from(recursive || self.options.recursive);
                         for word in words {
                             self.playlist.add(word, recursion);
                         }

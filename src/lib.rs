@@ -100,11 +100,7 @@ fn run() -> anyhow::Result<ExitCode> {
         StdinRole::ImageData => Some(app::read_stdin()?),
         StdinRole::PathList | StdinRole::Unused => None,
     };
-    let recursion = if options.recursive {
-        Recursion::Recursive
-    } else {
-        Recursion::Flat
-    };
+    let recursion = Recursion::from(options.recursive);
     let mut list = Playlist::new();
     for path in &cli.paths {
         list.add(path, recursion);
