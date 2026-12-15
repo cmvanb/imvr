@@ -199,13 +199,13 @@ struct Parser {
 
 impl Parser {
     fn line(&mut self, raw: &str) -> Result<(), Problem> {
-        let start = raw.trim_start_matches(is_c_space);
+        let start = raw.trim_start();
         let indented = start.len() < raw.len();
-        let start = start.trim_end_matches(is_c_space);
+        let start = start.trim_end();
         if start.is_empty() || start.starts_with([';', '#']) {
             Ok(())
         } else if indented && !self.prev_name.is_empty() {
-            let value = start[..find_chars_or_comment(start, "")].trim_end_matches(is_c_space);
+            let value = start[..find_chars_or_comment(start, "")].trim_end();
             let name = std::mem::take(&mut self.prev_name);
             let result = self.entry(&name, value);
             self.prev_name = name;
@@ -223,9 +223,9 @@ impl Parser {
             if !start[end..].starts_with(['=', ':']) {
                 return Err(Problem::MissingSeparator);
             }
-            let name = start[..end].trim_end_matches(is_c_space);
+            let name = start[..end].trim_end();
             let value = &start[end + 1..];
-            let value = value[..find_chars_or_comment(value, "")].trim_matches(is_c_space);
+            let value = value[..find_chars_or_comment(value, "")].trim();
             self.prev_name = name.to_owned();
             self.entry(name, value)
         }
@@ -335,10 +335,6 @@ fn parse_duration(s: &str) -> Result<f64, ParseError> {
         .ok_or_else(|| ParseError::new("duration", s))
 }
 
-fn is_c_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')
-}
-
 /// The index of the first of `chars`, or of a `;` comment that follows
 /// whitespace, or the length of `s` when neither occurs.
 fn find_chars_or_comment(s: &str, chars: &str) -> usize {
@@ -347,7 +343,7 @@ fn find_chars_or_comment(s: &str, chars: &str) -> usize {
         if chars.contains(c) || (was_space && c == ';') {
             return i;
         }
-        was_space = is_c_space(c);
+        was_space = c.is_whitespace();
     }
     s.len()
 }
