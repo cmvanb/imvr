@@ -347,12 +347,6 @@ pub struct Parser {
     aliases: Vec<(String, String)>,
 }
 
-impl Default for Parser {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Parser {
     /// A parser that knows the built-in aliases.
     pub fn new() -> Self {
