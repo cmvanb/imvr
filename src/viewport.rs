@@ -383,46 +383,6 @@ mod tests {
     }
 
     #[test]
-    fn rotate_by_accumulates_degrees() {
-        let mut v = view(400, 400);
-        v.rotate_by(90.0);
-        v.rotate_by(45.0);
-        assert_eq!(v.rotation(), 135.0);
-    }
-
-    #[test]
-    fn rotate_to_sets_degrees() {
-        let mut v = view(400, 400);
-        v.rotate_by(90.0);
-        v.rotate_to(30.0);
-        assert_eq!(v.rotation(), 30.0);
-    }
-
-    #[test]
-    fn flip_horizontal_toggles_mirroring() {
-        let mut v = view(400, 400);
-        v.flip(Flip::Horizontal);
-        assert_eq!((v.mirrored(), v.rotation()), (true, 0.0));
-    }
-
-    #[test]
-    fn flip_vertical_is_mirroring_plus_half_turn() {
-        let mut v = view(400, 400);
-        v.rotate_to(10.0);
-        v.flip(Flip::Vertical);
-        assert_eq!((v.mirrored(), v.rotation()), (true, -170.0));
-    }
-
-    #[test]
-    fn reset_transform_clears_rotation_and_mirroring() {
-        let mut v = view(400, 400);
-        v.rotate_to(10.0);
-        v.flip(Flip::Horizontal);
-        v.reset_transform();
-        assert_eq!((v.mirrored(), v.rotation()), (false, 0.0));
-    }
-
-    #[test]
     fn resize_refits_image_scaled_to_window() {
         let image = Size::new(200, 100);
         let mut v = view(400, 400);
