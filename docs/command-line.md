@@ -122,11 +122,11 @@ Command line errors print to stderr and exit with status 1.
 
 | Message | Cause |
 | --- | --- |
-| `imvr: Unknown argument '<name>'. Aborting.` | An unknown short option, or any long option. `<name>` has no leading dashes. |
-| `imvr: Missing value for '-<letter>'. Aborting.` | An option that takes a value is the last argument. |
-| `imvr: Invalid scaling mode. Aborting.` | A `-s` value other than `none`, `shrink`, `full`, or `crop`. |
-| `imvr: Invalid upscaling method. Aborting.` | A `-u` value other than `linear` or `nearest_neighbour`. |
-| `imvr: Invalid background. Aborting.` | A `-b` value other than `checks` or six hex digits. |
-| `imvr: Invalid initial width value. Aborting.` | A `-W` value that is not an integer. |
-| `imvr: Invalid initial height value. Aborting.` | A `-H` value that is not an integer. |
+| `imvr: unknown argument '<name>'` | An unknown short option, or any long option. `<name>` has no leading dashes. |
+| `imvr: missing value for '-<letter>'` | An option that takes a value is the last argument. |
+| `imvr: invalid scaling mode` | A `-s` value other than `none`, `shrink`, `full`, or `crop`. |
+| `imvr: invalid upscaling method` | A `-u` value other than `linear` or `nearest_neighbour`. |
+| `imvr: invalid background` | A `-b` value other than `checks` or six hex digits. |
+| `imvr: invalid initial width value` | A `-W` value that is not an integer. |
+| `imvr: invalid initial height value` | A `-H` value that is not an integer. |
 | `imvr: Can't read image data from stdin twice` | `-` appears more than once. |

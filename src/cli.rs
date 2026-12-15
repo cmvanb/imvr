@@ -83,19 +83,19 @@ impl Cli {
 /// A command line the viewer aborts on.
 #[derive(Debug, Error, PartialEq)]
 pub enum CliError {
-    #[error("Unknown argument '{0}'. Aborting.")]
+    #[error("unknown argument '{0}'")]
     Unknown(String),
-    #[error("Missing value for '-{0}'. Aborting.")]
+    #[error("missing value for '-{0}'")]
     MissingValue(char),
-    #[error("Invalid scaling mode. Aborting.")]
+    #[error("invalid scaling mode")]
     ScalingMode,
-    #[error("Invalid upscaling method. Aborting.")]
+    #[error("invalid upscaling method")]
     Upscaling,
-    #[error("Invalid background. Aborting.")]
+    #[error("invalid background")]
     Background,
-    #[error("Invalid initial width value. Aborting.")]
+    #[error("invalid initial width value")]
     Width,
-    #[error("Invalid initial height value. Aborting.")]
+    #[error("invalid initial height value")]
     Height,
 }
 
@@ -267,13 +267,13 @@ mod tests {
     #[test]
     fn invalid_scaling_mode_is_an_error() {
         let err = parse(["-s", "fit"].map(OsString::from)).unwrap_err();
-        assert_eq!(err.to_string(), "Invalid scaling mode. Aborting.");
+        assert_eq!(err, CliError::ScalingMode);
     }
 
     #[test]
     fn unknown_option_is_an_error_naming_it() {
         let err = parse(["-z"].map(OsString::from)).unwrap_err();
-        assert_eq!(err.to_string(), "Unknown argument 'z'. Aborting.");
+        assert_eq!(err.to_string(), "unknown argument 'z'");
     }
 
     #[test]

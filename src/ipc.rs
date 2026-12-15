@@ -14,19 +14,19 @@ use calloop::channel::{self, Channel, Sender};
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
     /// The socket could not be created at `path`.
-    #[error("Failed to bind {}", path.display())]
+    #[error("failed to bind {}", path.display())]
     Bind { path: PathBuf, source: io::Error },
     /// Another live server already listens at `path`.
-    #[error("Another instance already listens on {}", path.display())]
+    #[error("another instance already listens on {}", path.display())]
     InUse { path: PathBuf },
     /// The server thread could not be started.
-    #[error("Failed to start IPC thread")]
+    #[error("failed to start IPC thread")]
     Spawn(#[source] io::Error),
     /// No server accepted the connection at `path`.
-    #[error("Failed to connect")]
+    #[error("failed to connect")]
     Connect { path: PathBuf, source: io::Error },
     /// The command could not be written to the socket.
-    #[error("Failed to write")]
+    #[error("failed to write")]
     Write(#[source] io::Error),
 }
 

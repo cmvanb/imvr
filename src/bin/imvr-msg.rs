@@ -21,7 +21,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<Invocation>
         return Ok(usage(Some(program)));
     }
     let pid = pid.to_string_lossy();
-    let pid = pid.parse().with_context(|| format!("Invalid pid: {pid}"))?;
+    let pid = pid.parse().with_context(|| format!("invalid pid: {pid}"))?;
     let words: Vec<_> = words.iter().map(|word| word.to_string_lossy()).collect();
     Ok(Invocation::Send {
         pid,
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn parse_rejects_non_numeric_pid() {
         let err = parse(args(&["imvr-msg", "abc", "next"])).unwrap_err();
-        assert_eq!(err.to_string(), "Invalid pid: abc");
+        assert_eq!(err.to_string(), "invalid pid: abc");
     }
 
     #[test]
