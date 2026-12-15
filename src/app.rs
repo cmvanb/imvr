@@ -150,13 +150,13 @@ struct Shown {
 }
 
 impl Shown {
-    fn new(image: Image) -> Option<Self> {
-        let texture = Texture::new(&image.frames().first()?.bitmap);
-        Some(Self {
+    fn new(image: Image) -> Self {
+        let texture = Texture::new(&image.frames()[0].bitmap);
+        Self {
             image,
             frame: 0,
             texture,
-        })
+        }
     }
 
     fn size(&self) -> Size {
@@ -168,10 +168,7 @@ impl Shown {
     }
 
     fn delay(&self) -> Duration {
-        self.image
-            .frames()
-            .get(self.frame)
-            .map_or(Duration::ZERO, |f| f.delay)
+        self.image.frames()[self.frame].delay
     }
 
     fn advance(&mut self) {
@@ -419,9 +416,7 @@ impl App {
         self.pending = None;
         match loaded.result {
             Ok(image) => {
-                let Some(shown) = Shown::new(image) else {
-                    return;
-                };
+                let shown = Shown::new(image);
                 let size = shown.size();
                 self.shown = Some(shown);
                 if kind == LoadKind::New {
