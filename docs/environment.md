@@ -32,7 +32,7 @@ file declares.
 | `XDG_RUNTIME_DIR` | Directory of the IPC socket. If it is unset or empty, imvr uses `/tmp`. |
 | `imvr_config` | Path of the config file. Checked first. |
 | `XDG_CONFIG_HOME` | Config file lookup: `$XDG_CONFIG_HOME/imvr/config`. |
-| `HOME` | Config file lookup: `$HOME/.config/imvr/config`, `$HOME/.imvr_config`, and `$HOME/.imvr/config`. |
+| `HOME` | Config file lookup: `$HOME/.config/imvr/config`. |
 
 Templates and `open` arguments can also read any other variable of the
 process environment, such as `$HOME`.

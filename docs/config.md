@@ -7,13 +7,9 @@ imvr uses the first readable path in this list:
 1. `$imvr_config`
 2. `$XDG_CONFIG_HOME/imvr/config`
 3. `$HOME/.config/imvr/config`
-4. `$HOME/.imvr_config`
-5. `$HOME/.imvr/config`
-6. `/usr/local/etc/imvr_config`
-7. `/etc/imvr_config`
+4. `/etc/imvr/config`
 
-An unset variable expands to an empty string. With `XDG_CONFIG_HOME`
-unset, the second candidate is `/imvr/config`.
+imvr skips a candidate whose variable is unset or empty.
 
 If no path is readable, imvr starts with the defaults below.
 imvr reads only the first file it finds.

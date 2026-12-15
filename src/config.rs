@@ -352,31 +352,29 @@ fn find_chars_or_comment(s: &str, chars: &str) -> usize {
     s.len()
 }
 
-/// Finds the config file: the first readable path among
-/// `$imvr_config`, `$XDG_CONFIG_HOME/imvr/config`, `$HOME/.config/imvr/config`,
-/// `$HOME/.imvr_config`, `$HOME/.imvr/config`, `/usr/local/etc/imvr_config`,
-/// and `/etc/imvr_config`. `env` reads an environment variable and
-/// `readable` reports whether a path can be opened for reading.
+/// Finds the config file: the first readable path among `$imvr_config`,
+/// `$XDG_CONFIG_HOME/imvr/config`, `$HOME/.config/imvr/config`, and
+/// `/etc/imvr/config`, skipping a candidate whose variable is unset or
+/// empty. `env` reads an environment variable and `readable` reports
+/// whether a path can be opened for reading.
 pub fn find_config_path(
     env: impl Fn(&str) -> Option<OsString>,
     readable: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    const CANDIDATES: [(Option<&str>, &str); 7] = [
-        (Some("imvr_config"), ""),
-        (Some("XDG_CONFIG_HOME"), "/imvr/config"),
-        (Some("HOME"), "/.config/imvr/config"),
-        (Some("HOME"), "/.imvr_config"),
-        (Some("HOME"), "/.imvr/config"),
-        (None, "/usr/local/etc/imvr_config"),
-        (None, "/etc/imvr_config"),
-    ];
-    CANDIDATES.iter().find_map(|&(var, suffix)| {
-        // As in shell expansion, an unset variable expands to nothing.
-        let mut path = var.and_then(&env).unwrap_or_default();
+    let from_env = [
+        ("imvr_config", ""),
+        ("XDG_CONFIG_HOME", "/imvr/config"),
+        ("HOME", "/.config/imvr/config"),
+    ]
+    .into_iter()
+    .filter_map(|(var, suffix)| {
+        let mut path = env(var).filter(|value| !value.is_empty())?;
         path.push(suffix);
-        let path = PathBuf::from(path);
-        (!path.as_os_str().is_empty() && readable(&path)).then_some(path)
-    })
+        Some(PathBuf::from(path))
+    });
+    from_env
+        .chain([PathBuf::from("/etc/imvr/config")])
+        .find(|path| readable(path))
 }
 
 #[cfg(test)]
@@ -714,13 +712,9 @@ mod tests {
     fn config_path_skips_unreadable_candidates_in_order() {
         let found = lookup(
             &[("imvr_config", "/missing"), ("HOME", "/home/u")],
-            &[
-                "/home/u/.imvr/config",
-                "/home/u/.imvr_config",
-                "/etc/imvr_config",
-            ],
+            &["/etc/imvr/config", "/home/u/.config/imvr/config"],
         );
-        assert_eq!(found, Some(PathBuf::from("/home/u/.imvr_config")));
+        assert_eq!(found, Some(PathBuf::from("/home/u/.config/imvr/config")));
     }
 
     #[test]
@@ -733,15 +727,18 @@ mod tests {
     }
 
     #[test]
-    fn config_path_expands_unset_variable_to_nothing() {
-        let found = lookup(&[], &["/imvr/config"]);
-        assert_eq!(found, Some(PathBuf::from("/imvr/config")));
+    fn config_path_skips_unset_or_empty_variables() {
+        let found = lookup(
+            &[("imvr_config", ""), ("XDG_CONFIG_HOME", "")],
+            &["", "/imvr/config", "/.config/imvr/config"],
+        );
+        assert_eq!(found, None);
     }
 
     #[test]
     fn config_path_falls_back_to_system_config() {
-        let found = lookup(&[], &["/usr/local/etc/imvr_config", "/etc/imvr_config"]);
-        assert_eq!(found, Some(PathBuf::from("/usr/local/etc/imvr_config")));
+        let found = lookup(&[], &["/etc/imvr/config"]);
+        assert_eq!(found, Some(PathBuf::from("/etc/imvr/config")));
     }
 
     #[test]
