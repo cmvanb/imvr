@@ -72,6 +72,8 @@ extension.
 
 ## Development
 
+The tests need a libheif build with HEVC and AV1 encoders and at least
+one installed font.
 Run the tests, the lints, and the format check:
 
 ```sh
