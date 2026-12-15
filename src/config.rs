@@ -723,15 +723,6 @@ mod tests {
     }
 
     #[test]
-    fn default_title_matches_template() {
-        assert_eq!(
-            Options::default().title_text,
-            "imvr - [${imvr_current_index}/${imvr_file_count}] [${imvr_width}x${imvr_height}] \
-             [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]"
-        );
-    }
-
-    #[test]
     fn config_path_prefers_config_variable() {
         let found = lookup(
             &[("imvr_config", "/custom"), ("HOME", "/home/u")],

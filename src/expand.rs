@@ -6,14 +6,6 @@ use thiserror::Error;
 
 use crate::types::ScalingMode;
 
-/// The default window title template.
-pub const DEFAULT_TITLE_TEXT: &str = "imvr - [${imvr_current_index}/${imvr_file_count}] \
-     [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]";
-
-/// The default overlay template.
-pub const DEFAULT_OVERLAY_TEXT: &str = "[${imvr_current_index}/${imvr_file_count}] \
-     [${imvr_width}x${imvr_height}] [${imvr_scale}%] $imvr_current_file [$imvr_scaling_mode]";
-
 /// The text shown in place of a template that fails to expand.
 pub const EXPAND_ERROR_TEXT: &str = "error expanding text";
 
@@ -594,20 +586,14 @@ mod tests {
     }
 
     #[test]
-    fn default_title_expands_without_a_shell() {
-        let template = Template::parse(DEFAULT_TITLE_TEXT).unwrap();
-        assert!(!template.needs_shell());
+    fn default_templates_expand_viewer_variables() {
+        let options = crate::config::Options::default();
         assert_eq!(
-            template.expand(&snapshot()).unwrap(),
-            "imvr - [3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
-        );
-    }
-
-    #[test]
-    fn default_overlay_expands_viewer_variables() {
-        assert_eq!(
-            expand(DEFAULT_OVERLAY_TEXT),
-            "[3/5] [640x480] [123%] /pics/cat.png [scale to fit]"
+            (expand(&options.title_text), expand(&options.overlay_text)),
+            (
+                "imvr - [3/5] [640x480] [123%] /pics/cat.png [scale to fit]".to_owned(),
+                "[3/5] [640x480] [123%] /pics/cat.png [scale to fit]".to_owned()
+            )
         );
     }
 

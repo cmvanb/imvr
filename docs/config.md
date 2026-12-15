@@ -109,7 +109,7 @@ A later `suppress_default_binds = false` does not undo a true value.
 ### Templates
 
 `title_text` and `overlay_text` are templates. imvr expands them on every
-title update and every overlay redraw. An empty value selects the default.
+title update and every overlay redraw.
 
 The default `overlay_text`:
 

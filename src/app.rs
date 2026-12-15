@@ -300,8 +300,8 @@ impl App {
         let (width, height) = window.size();
         let mut viewport = Viewport::new(Size::new(width, height));
         viewport.set_pan_factor(options.initial_pan.x, options.initial_pan.y);
-        let title = template(&options.title_text, expand::DEFAULT_TITLE_TEXT);
-        let overlay_text = template(&options.overlay_text, expand::DEFAULT_OVERLAY_TEXT);
+        let title = template(&options.title_text);
+        let overlay_text = template(&options.overlay_text);
         let font = Font::load(&options.overlay_font)
             .map_err(|e| log(&e.to_string()))
             .ok();
@@ -807,8 +807,7 @@ impl App {
     }
 }
 
-fn template(text: &str, default: &str) -> Option<Template> {
-    let text = if text.is_empty() { default } else { text };
+fn template(text: &str) -> Option<Template> {
     Template::parse(text)
         .map_err(|err| log(&format!("{err}: {text}")))
         .ok()
