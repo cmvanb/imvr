@@ -73,6 +73,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// The color of the pixel at `x`, `y`.
+    #[cfg(test)]
     pub fn pixel(&self, x: u32, y: u32) -> Rgb {
         let i = y as usize * self.stride + x as usize * 4;
         let p = &self.data[i..i + 4];

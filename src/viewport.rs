@@ -183,12 +183,6 @@ impl Viewport {
         self.locked = true;
     }
 
-    /// The scale as a whole percentage, truncated, as exported in
-    /// `$imvr_scale`.
-    pub fn scale_percent(&self) -> i32 {
-        (self.scale * 100.0) as i32
-    }
-
     /// Clockwise rotation in degrees, applied before mirroring.
     pub fn rotation(&self) -> f64 {
         self.rotation
@@ -505,13 +499,5 @@ mod tests {
         v.resize(Size::new(100, 100), None, ScalingMode::Full);
         v.scale_to_window(image);
         assert_eq!(v.scale(), 0.5);
-    }
-
-    #[test]
-    fn scale_percent_truncates() {
-        let image = Size::new(100, 100);
-        let mut v = actual(400, image);
-        v.zoom(image, ZoomAnchor::ImageCenter, 3);
-        assert_eq!(v.scale_percent(), 112);
     }
 }

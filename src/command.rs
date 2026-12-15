@@ -35,12 +35,8 @@ pub fn split_commands(list: &str) -> Vec<&str> {
     pieces
 }
 
-/// Splits one command into its name and arguments on unquoted blanks,
-/// removing quotes and backslash escapes as a POSIX shell does.
-pub fn tokenize(command: &str) -> Result<Vec<String>, CommandError> {
-    Ok(scan(command)?.into_iter().map(|t| t.text).collect())
-}
-
+/// One command word after quote and escape removal, as a POSIX shell
+/// splits it.
 struct Token {
     text: String,
     /// Byte offset of the token's first raw character in the command.
@@ -482,29 +478,35 @@ mod tests {
         assert_eq!(split_commands(";next;;prev;"), ["", "next", "", "prev"]);
     }
 
-    #[test]
-    fn tokenize_splits_on_blanks_and_removes_quoting() {
-        assert_eq!(
-            tokenize(r#"  open 'my pic.png'  "a \"b\" \x" c\ d "#).unwrap(),
-            ["open", "my pic.png", r#"a "b" \x"#, "c d"]
-        );
-    }
-
-    #[test]
-    fn tokenize_keeps_empty_quoted_argument() {
-        assert_eq!(tokenize("bg ''").unwrap(), ["bg", ""]);
-    }
-
-    #[test]
-    fn tokenize_rejects_unterminated_quote() {
-        assert_eq!(
-            tokenize("exec echo 'hi"),
-            Err(CommandError::UnterminatedQuote("exec echo 'hi".into()))
-        );
-    }
-
     fn parse(command: &str) -> Result<Command, CommandError> {
         command.parse()
+    }
+
+    #[test]
+    fn arguments_split_on_blanks_and_lose_their_quoting() {
+        assert_eq!(
+            parse(r#"  rotate  "b"\y  '9'0 "#),
+            Ok(Command::Rotate(Rotate::By(90.0)))
+        );
+    }
+
+    #[test]
+    fn empty_quoted_argument_is_kept() {
+        assert_eq!(
+            parse("bind '' next"),
+            Ok(Command::Bind {
+                keys: String::new(),
+                commands: "next".into()
+            })
+        );
+    }
+
+    #[test]
+    fn unterminated_quote_is_rejected() {
+        assert_eq!(
+            parse("exec echo 'hi"),
+            Err(CommandError::UnterminatedQuote("exec echo 'hi".into()))
+        );
     }
 
     #[test]

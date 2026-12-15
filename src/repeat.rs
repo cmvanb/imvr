@@ -24,20 +24,6 @@ pub enum RepeatRate {
     },
 }
 
-impl RepeatRate {
-    /// Converts `wl_keyboard.repeat_info`: `rate` repeats per second after
-    /// `delay` milliseconds. A rate of zero or less disables repeat.
-    pub fn from_wayland(rate: i32, delay: i32) -> Self {
-        match u32::try_from(rate) {
-            Ok(rate) if rate > 0 => Self::Enabled {
-                delay: Duration::from_millis(u64::try_from(delay).unwrap_or(0)),
-                interval: Duration::from_secs(1) / rate,
-            },
-            _ => Self::Disabled,
-        }
-    }
-}
-
 /// Repeat state for one keyboard. `K` identifies a key, such as its keycode.
 #[derive(Debug)]
 pub struct KeyRepeat<K> {
@@ -202,22 +188,6 @@ mod tests {
         r.press(36, true, t0);
         r.release(50);
         assert_eq!(r.poll(t0 + DELAY), Some(36));
-    }
-
-    #[test]
-    fn wayland_rate_zero_disables_repeat() {
-        assert_eq!(RepeatRate::from_wayland(0, 600), RepeatRate::Disabled);
-    }
-
-    #[test]
-    fn wayland_rate_converts_to_delay_and_interval() {
-        assert_eq!(
-            RepeatRate::from_wayland(25, 600),
-            RepeatRate::Enabled {
-                delay: DELAY,
-                interval: INTERVAL
-            }
-        );
     }
 
     #[test]

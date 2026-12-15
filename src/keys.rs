@@ -238,11 +238,6 @@ impl Binds {
         self.root.unbind(keys.keys());
     }
 
-    /// Removes every bind.
-    pub fn clear(&mut self) {
-        self.root = Node::default();
-    }
-
     fn add(&mut self, keys: &[String], command: &str) -> Result<(), BindConflict> {
         let mut node = &mut self.root;
         for (i, key) in keys.iter().enumerate() {
@@ -446,13 +441,6 @@ mod tests {
         b.unbind(&keys("g"));
         b.handle_key("g");
         assert_eq!(press(&mut b, "g"), Some(vec!["goto 0".to_owned()]));
-    }
-
-    #[test]
-    fn clear_removes_every_bind() {
-        let mut b = binds(&[("q", "quit"), ("gg", "goto 0")]);
-        b.clear();
-        assert_eq!(b.handle_key("q"), KeyMatch::NoMatch);
     }
 
     #[test]
