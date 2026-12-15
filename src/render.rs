@@ -701,16 +701,6 @@ pub fn draw_vector(
     let Some(placement) = Placement::new(view, image) else {
         return;
     };
-    if background == Background::Checks {
-        canvas.rows_mut().for_each(|(y, row)| {
-            for (x, px) in row.chunks_exact_mut(4).enumerate() {
-                let local = placement.local(x as f64 + 0.5, y as f64 + 0.5);
-                if placement.covers(local) {
-                    px.copy_from_slice(&checker(local.0, local.1));
-                }
-            }
-        });
-    }
     let Some(mut pixmap) = Pixmap::new(canvas.width, canvas.height) else {
         return;
     };
@@ -720,9 +710,6 @@ pub fn draw_vector(
     let (c, d) = (placement.dx.1 * sv, placement.dy.1 * sv);
     let (tu, tv) = (placement.origin.0 * su, placement.origin.1 * sv);
     let det = a * d - b * c;
-    if det == 0.0 {
-        return;
-    }
     let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
     let transform = Transform::from_row(
         ia as f32,
@@ -733,14 +720,21 @@ pub fn draw_vector(
         (-ic * tu - id * tv) as f32,
     );
     resvg::render(tree, transform, &mut pixmap.as_mut());
+    let checks = background == Background::Checks;
     let row_len = canvas.width as usize * 4;
     canvas.rows_mut().for_each(|(y, row)| {
         let src = &pixmap.data()[y * row_len..][..row_len];
-        for (dst, src) in row.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-            let keep = 255 - u16::from(src[3]);
-            for (d, s) in dst[..3].iter_mut().zip([src[2], src[1], src[0]]) {
-                *d = s + ((u16::from(*d) * keep + 127) / 255) as u8;
+        for (x, (dst, src)) in row.chunks_exact_mut(4).zip(src.chunks_exact(4)).enumerate() {
+            if checks {
+                let local = placement.local(x as f64 + 0.5, y as f64 + 0.5);
+                if placement.covers(local) {
+                    dst.copy_from_slice(&checker(local.0, local.1));
+                }
             }
+            blend(
+                dst,
+                widen(u32::from_le_bytes([src[2], src[1], src[0], src[3]])),
+            );
         }
     });
 }
