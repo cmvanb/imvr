@@ -509,11 +509,33 @@ mod tests {
         }
     }
 
+    fn var(snapshot: &Snapshot, name: &str) -> String {
+        snapshot
+            .vars()
+            .into_iter()
+            .find_map(|(var, value)| (var == name).then_some(value))
+            .unwrap()
+    }
+
     #[test]
     fn vars_format_values_for_export() {
-        let vars = snapshot().vars();
+        let s = snapshot();
+        let got = [
+            "imvr_pid",
+            "imvr_current_file",
+            "imvr_scaling_mode",
+            "imvr_loading",
+            "imvr_current_index",
+            "imvr_file_count",
+            "imvr_width",
+            "imvr_height",
+            "imvr_scale",
+            "imvr_slideshow_duration",
+            "imvr_slideshow_elapsed",
+        ]
+        .map(|name| var(&s, name));
         assert_eq!(
-            vars.map(|(_, value)| value),
+            got,
             [
                 "4242",
                 "/pics/cat.png",
@@ -538,8 +560,8 @@ mod tests {
             loading: true,
             ..snapshot()
         };
-        let vars = empty.vars();
-        assert_eq!([&vars[3].1, &vars[4].1, &vars[5].1], ["1", "0", "0"]);
+        let got = ["imvr_loading", "imvr_current_index", "imvr_file_count"].map(|n| var(&empty, n));
+        assert_eq!(got, ["1", "0", "0"]);
     }
 
     fn expand(template: &str) -> String {
