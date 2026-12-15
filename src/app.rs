@@ -583,7 +583,7 @@ impl App {
             }
             Command::Next(n) => self.navigate(|p| p.step(n)),
             Command::Prev(n) => self.navigate(|p| p.step(-n)),
-            Command::Goto(i) => self.navigate(|p| p.goto(if i >= 0 { i + 1 } else { i })),
+            Command::Goto(i) => self.navigate(|p| p.goto(i)),
             Command::Zoom(zoom) => {
                 if let Some(image) = image {
                     match zoom {

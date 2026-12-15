@@ -108,8 +108,7 @@ pub enum Command {
     Next(i64),
     /// Move back by this many images; negative moves forward.
     Prev(i64),
-    /// Select an image by zero-based index; negative counts from the end,
-    /// so -1 is the last image. Out-of-range indexes clamp to the ends.
+    /// Select an image by 1-based index; negative counts from the end.
     Goto(i64),
     /// Pan the view by these amounts in pixels.
     Pan {
@@ -224,10 +223,7 @@ impl Command {
             "next" => Self::Next(offset(&args, "next [offset]")?),
             "prev" => Self::Prev(offset(&args, "prev [offset]")?),
             "goto" => match args[..] {
-                [index] => {
-                    let index: i64 = number(index, "goto <index>")?;
-                    Self::Goto(if index > 0 { index - 1 } else { index })
-                }
+                [index] => Self::Goto(number(index, "goto <index>")?),
                 _ => return Err(CommandError::Usage("goto <index>")),
             },
             "pan" => {
@@ -546,22 +542,8 @@ mod tests {
     }
 
     #[test]
-    fn goto_converts_one_based_index_to_zero_based() {
-        assert_eq!(parse("goto 1").unwrap(), Command::Goto(0));
-    }
-
-    #[test]
-    fn goto_negative_index_selects_from_end() {
+    fn goto_takes_exactly_one_index() {
         assert_eq!(parse("goto -1").unwrap(), Command::Goto(-1));
-    }
-
-    #[test]
-    fn goto_zero_selects_first_image() {
-        assert_eq!(parse("goto 0").unwrap(), Command::Goto(0));
-    }
-
-    #[test]
-    fn goto_requires_exactly_one_index() {
         assert_usage_errors(&["goto", "goto 1 2"]);
     }
 
@@ -845,7 +827,7 @@ mod tests {
                 Command::Quit,
                 Command::Next(2),
                 Command::Prev(1),
-                Command::Goto(2),
+                Command::Goto(3),
                 Command::Zoom(Zoom::Actual),
                 Command::Open {
                     recursive: false,
@@ -885,7 +867,7 @@ mod tests {
         let mut parser = Parser::new();
         parser.add_alias("first", "g 1");
         parser.add_alias("home", "first");
-        assert_eq!(parser.parse("home").unwrap(), Command::Goto(0));
+        assert_eq!(parser.parse("home").unwrap(), Command::Goto(1));
     }
 
     #[test]
