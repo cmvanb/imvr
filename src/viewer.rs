@@ -677,12 +677,14 @@ fn template(text: &str, effects: &mut Vec<Effect>) -> Option<Template> {
 mod tests {
     use std::path::Path;
 
-    use ::image::{Rgba, RgbaImage};
+    use ::image::codecs::gif::GifEncoder;
+    use ::image::{Delay, Rgba, RgbaImage};
     use tempfile::TempDir;
 
     use super::*;
     use crate::keys::Modifiers;
-    use crate::types::Rgb;
+    use crate::text::FontSpec;
+    use crate::types::{Rgb, ScalingMode};
 
     const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
     const LIME: Rgb = Rgb { r: 0, g: 255, b: 0 };
@@ -697,6 +699,7 @@ mod tests {
         g: 255,
         b: 0,
     };
+    const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
 
     // A 64x64 image fitted into this window is scaled by 1.5 to 96x96 and
     // spans x 16..112. At actual size it spans x 32..96, y 16..80.
@@ -739,6 +742,28 @@ mod tests {
                 .collect();
             paths.reverse();
             paths
+        }
+
+        /// 64x64, the left half red and the right half blue.
+        fn split(&self) -> PathBuf {
+            let image = RgbaImage::from_fn(64, 64, |x, _| rgba(if x < 32 { RED } else { BLUE }));
+            self.save("split.png", &image)
+        }
+
+        fn gif(&self, frames: &[(Rgb, u32)]) -> PathBuf {
+            let frames = frames.iter().map(|&(color, ms)| {
+                ::image::Frame::from_parts(
+                    RgbaImage::from_pixel(64, 64, rgba(color)),
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(ms, 1),
+                )
+            });
+            let mut bytes = Vec::new();
+            GifEncoder::new(&mut bytes).encode_frames(frames).unwrap();
+            let path = self.path.join("anim.gif");
+            std::fs::write(&path, bytes).unwrap();
+            path
         }
     }
 
@@ -933,6 +958,22 @@ mod tests {
     }
 
     #[test]
+    fn scaling_and_zoom_show_in_the_title() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut h = Harness::open(startup(&[&fx.path]));
+
+        h.send("scaling none");
+        assert!(h.title.contains(" [100%] "), "{}", h.title);
+        assert!(h.title.ends_with(" [actual size]"), "{}", h.title);
+        h.send("zoom 10");
+        // Ten 4% steps: 1.04^10 = 1.480.
+        assert!(h.title.contains(" [148%] "), "{}", h.title);
+        h.send("zoom actual");
+        assert!(h.title.contains(" [100%] "), "{}", h.title);
+    }
+
+    #[test]
     fn closing_after_prev_selects_the_previous_image() {
         let fx = Fixture::new();
         fx.five();
@@ -969,6 +1010,48 @@ mod tests {
             matches!(effects[..], [Effect::ToggleFullscreen]),
             "{effects:?}"
         );
+    }
+
+    #[test]
+    fn scaling_full_fits_the_image_to_the_window() {
+        let fx = Fixture::new();
+        let mut s = startup(&[&fx.png("a.png", RED)]);
+        s.options.scaling_mode = ScalingMode::None;
+        let mut h = Harness::open(s);
+        assert_eq!(h.pixel(20, 48), BLACK);
+
+        h.send("scaling full");
+
+        assert_eq!(h.pixel(64, 48), RED);
+        assert_eq!(h.pixel(20, 48), RED);
+        assert_eq!(h.pixel(8, 48), BLACK);
+    }
+
+    #[test]
+    fn background_command_colors_around_the_image() {
+        let fx = Fixture::new();
+        let mut h = Harness::open(startup(&[&fx.png("a.png", RED)]));
+
+        h.send("background 00ff00");
+        h.send("scaling none");
+
+        assert_eq!(h.pixel(1, 1), LIME);
+        assert_eq!(h.pixel(64, 48), RED);
+    }
+
+    #[test]
+    fn overlay_darkens_the_top_edge() {
+        let fx = Fixture::new();
+        let font = Font::load(&FontSpec::default()).unwrap();
+        let mut h = Harness::with_font(startup(&[&fx.png("a.png", RED)]), Some(font));
+        h.send("background 00ff00");
+        h.send("scaling none");
+        assert_eq!(h.pixel(2, 2), LIME);
+
+        h.send("overlay");
+
+        // Black at the default alpha of 195 keeps 60/255 of the lime.
+        assert_eq!(h.pixel(2, 2), Rgb { r: 0, g: 60, b: 0 });
     }
 
     #[test]
@@ -1021,6 +1104,19 @@ mod tests {
     }
 
     #[test]
+    fn flip_and_rotate_turn_the_image() {
+        let fx = Fixture::new();
+        let mut h = Harness::open(startup(&[&fx.split()]));
+        assert_eq!(h.pixel(40, 48), RED);
+
+        h.send("flip horizontal");
+        assert_eq!(h.pixel(40, 48), BLUE);
+
+        h.send("rotate by 180");
+        assert_eq!(h.pixel(40, 48), RED);
+    }
+
+    #[test]
     fn result_for_an_image_moved_past_is_ignored() {
         let fx = Fixture::new();
         fx.five();
@@ -1034,5 +1130,52 @@ mod tests {
 
         h.deliver();
         assert_eq!(h.pixel(64, 48), BLUE);
+    }
+
+    /// Pixels on the middle row that are neither pure red nor pure blue.
+    fn blended(h: &mut Harness) -> usize {
+        (0..WIDTH)
+            .map(|x| h.pixel(x, HEIGHT / 2))
+            .filter(|&p| p != RED && p != BLUE && p != BLACK)
+            .count()
+    }
+
+    #[test]
+    fn svg_edge_stays_sharp_when_enlarged_and_zoomed() {
+        let fx = Fixture::new();
+        let svg = fx.path.join("split.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="2" height="4" fill="red"/><rect x="2" width="2" height="4" fill="blue"/></svg>"#,
+        )
+        .unwrap();
+        let mut h = Harness::open(startup(&[&svg]));
+        assert_eq!((h.pixel(20, 48), h.pixel(108, 48)), (RED, BLUE));
+        assert!(blended(&mut h) <= 1, "{} blended pixels", blended(&mut h));
+
+        h.send("zoom 30");
+
+        assert!(blended(&mut h) <= 1, "{} blended pixels", blended(&mut h));
+    }
+
+    #[test]
+    fn animation_plays_pauses_and_steps() {
+        let fx = Fixture::new();
+        let mut h = Harness::open(startup(&[&fx.gif(&[(RED, 500), (BLUE, 500)])]));
+        assert_eq!(h.pixel(64, 48), RED);
+
+        h.advance(Duration::from_millis(499));
+        assert_eq!(h.pixel(64, 48), RED);
+        h.advance(Duration::from_millis(1));
+        assert_eq!(h.pixel(64, 48), BLUE);
+
+        h.send("toggle_playing");
+        h.advance(Duration::from_secs(5));
+        assert_eq!(h.pixel(64, 48), BLUE, "paused animation kept playing");
+
+        h.send("next_frame");
+        assert_eq!(h.pixel(64, 48), RED);
+        h.advance(Duration::from_secs(5));
+        assert_eq!(h.pixel(64, 48), RED, "next_frame resumed playback");
     }
 }
