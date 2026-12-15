@@ -440,9 +440,8 @@ mod tests {
     use super::*;
     use image::codecs::gif::GifEncoder;
     use image::codecs::png::PngEncoder;
-    use image::{Delay, ImageEncoder, ImageFormat, Rgba, RgbaImage};
+    use image::{Delay, ImageEncoder, Rgba, RgbaImage};
     use std::io::Write;
-    use std::path::PathBuf;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];

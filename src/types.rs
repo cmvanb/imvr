@@ -176,7 +176,6 @@ impl FromStr for Background {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::str::FromStr;
 
     #[test]
     fn scaling_mode_parses_names() {
