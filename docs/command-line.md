@@ -29,7 +29,7 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 | Option | Value | Effect | Config option it overrides |
 | --- | --- | --- | --- |
 | `-h` | | Print help to stdout and exit with status 0. Parsing stops here. | |
-| `-v` | | Print `Version: <version>` to stdout and exit with status 0. Parsing stops here. | |
+| `-v` | | Print `imvr <version>` to stdout and exit with status 0. Parsing stops here. | |
 | `-b` | `checks` or a hex color | Set the background: `checks` for a chequerboard, or six hex digits with an optional `#`. | `background` |
 | `-c` | command | Run the command once the window is open, after the config file is applied. Repeat `-c` to run several commands in the given order. | |
 | `-d` | | Start with the overlay visible. | `overlay` |

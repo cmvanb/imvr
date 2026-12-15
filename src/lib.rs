@@ -51,7 +51,7 @@ fn run() -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Invocation::Version => {
-            println!("Version: {}", env!("CARGO_PKG_VERSION"));
+            println!("imvr {}", env!("CARGO_PKG_VERSION"));
             return Ok(ExitCode::SUCCESS);
         }
         Invocation::Run(cli) => cli,
