@@ -38,17 +38,22 @@ fn usage(program: Option<&OsString>) -> Invocation {
     }
 }
 
-fn run() -> anyhow::Result<()> {
+fn run() -> anyhow::Result<ExitCode> {
     match parse(std::env::args_os())? {
-        Invocation::Usage { program } => eprintln!("Usage: {program} <pid> <command>"),
-        Invocation::Send { pid, command } => ipc::send(&ipc::socket_path(pid), &command)?,
+        Invocation::Usage { program } => {
+            eprintln!("Usage: {program} <pid> <command>");
+            Ok(ExitCode::from(2))
+        }
+        Invocation::Send { pid, command } => {
+            ipc::send(&ipc::socket_path(pid), &command)?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
-    Ok(())
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             eprintln!("{err:#}");
             ExitCode::FAILURE

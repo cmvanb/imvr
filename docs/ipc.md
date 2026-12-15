@@ -62,7 +62,7 @@ imvr-msg "$imvr_pid" open "'my photo.png'"
 | Case | Output on stderr | Status |
 | --- | --- | --- |
 | Command sent | none | 0 |
-| Fewer than two arguments | `Usage: <program> <pid> <command>` | 0 |
+| Fewer than two arguments | `Usage: <program> <pid> <command>` | 2 |
 | `pid` is not a number | `Invalid pid: <pid>: <reason>` | 1 |
 | No socket for `pid` | `Failed to connect: <reason>` | 1 |
 | Write to the socket fails | `Failed to write: <reason>` | 1 |
