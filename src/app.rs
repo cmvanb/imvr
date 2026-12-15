@@ -15,7 +15,7 @@ use crate::console::{Console, KeyOutcome};
 use crate::expand::{self, EXPAND_ERROR_TEXT, Snapshot, Template};
 use crate::image::{Image, ImageError, Loaded, Loader, RequestId, Source};
 use crate::ipc;
-use crate::keys::{self, Binds, KeyMatch, KeySequence};
+use crate::keys::{self, Binds, KeySequence};
 use crate::playlist::{Arrival, Entry, Playlist, Recursion, StartOutcome};
 use crate::render::{self, Canvas, Texture};
 use crate::repeat::{KeyRepeat, RepeatRate};
@@ -492,7 +492,7 @@ impl App {
         let Some(description) = description else {
             return;
         };
-        if let KeyMatch::Commands(commands) = self.binds.handle_key(&description) {
+        if let Some(commands) = self.binds.handle_key(&description) {
             let commands = commands.to_vec();
             for command in commands {
                 self.run_command(&command);

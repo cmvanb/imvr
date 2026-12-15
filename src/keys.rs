@@ -157,17 +157,6 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
 #[error("key combination conflicts with existing bind")]
 pub struct BindConflict;
 
-/// What a key press did to the sequence being typed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyMatch<'a> {
-    /// No bind starts with the keys typed so far; the input was reset.
-    NoMatch,
-    /// The keys typed so far start one or more binds.
-    Partial,
-    /// The keys typed so far complete a bind; run these commands in order.
-    Commands(&'a [String]),
-}
-
 #[derive(Debug, Default)]
 struct Node {
     key: String,
@@ -265,16 +254,17 @@ impl Binds {
     }
 
     /// Feeds one key description, as from [`describe_key`], to the
-    /// sequence being typed.
+    /// sequence being typed. Returns the commands to run, in order, when
+    /// the key completes a bind.
     ///
     /// A second Escape in a row abandons the sequence instead of being
     /// matched.
-    pub fn handle_key(&mut self, key: &str) -> KeyMatch<'_> {
+    pub fn handle_key(&mut self, key: &str) -> Option<&[String]> {
         let escape = key == "Escape";
         if escape && self.aborting_sequence {
             self.aborting_sequence = false;
             self.input.clear();
-            return KeyMatch::NoMatch;
+            return None;
         }
         self.aborting_sequence = escape;
         self.input.push(key.to_owned());
@@ -284,17 +274,13 @@ impl Binds {
                 Some(child) => node = child,
                 None => {
                     self.input.clear();
-                    return KeyMatch::NoMatch;
+                    return None;
                 }
             }
         }
-        match &node.commands {
-            Some(commands) => {
-                self.input.clear();
-                KeyMatch::Commands(commands)
-            }
-            None => KeyMatch::Partial,
-        }
+        let commands = node.commands.as_deref()?;
+        self.input.clear();
+        Some(commands)
     }
 }
 
@@ -315,43 +301,37 @@ mod tests {
     }
 
     fn press(binds: &mut Binds, key: &str) -> Option<Vec<String>> {
-        match binds.handle_key(key) {
-            KeyMatch::Commands(c) => Some(c.to_vec()),
-            KeyMatch::Partial | KeyMatch::NoMatch => None,
-        }
+        binds.handle_key(key).map(<[String]>::to_vec)
+    }
+
+    fn commands(commands: &[&str]) -> Option<Vec<String>> {
+        Some(commands.iter().map(|&c| c.to_owned()).collect())
     }
 
     #[test]
     fn single_key_bind_returns_its_command() {
         let mut b = binds(&[("q", "quit")]);
-        assert_eq!(press(&mut b, "q"), Some(vec!["quit".to_owned()]));
+        assert_eq!(press(&mut b, "q"), commands(&["quit"]));
     }
 
     #[test]
-    fn first_key_of_sequence_is_a_partial_match() {
-        let mut b = binds(&[("gg", "goto 0")]);
-        assert_eq!(b.handle_key("g"), KeyMatch::Partial);
-    }
-
-    #[test]
-    fn completed_sequence_returns_its_command() {
+    fn sequence_returns_its_command_only_on_its_last_key() {
         let mut b = binds(&[("<Ctrl+a>p", "exec echo hi")]);
-        b.handle_key("Ctrl+a");
-        assert_eq!(press(&mut b, "p"), Some(vec!["exec echo hi".to_owned()]));
+        let first = press(&mut b, "Ctrl+a");
+        let last = press(&mut b, "p");
+        assert_eq!((first, last), (None, commands(&["exec echo hi"])));
     }
 
     #[test]
-    fn unbound_key_resets_the_sequence() {
+    fn unbound_key_runs_nothing_and_resets_the_sequence() {
         let mut b = binds(&[("gg", "goto 0")]);
         b.handle_key("g");
-        b.handle_key("x");
-        assert_eq!(b.handle_key("g"), KeyMatch::Partial);
-    }
-
-    #[test]
-    fn unbound_key_is_no_match() {
-        let mut b = binds(&[("gg", "goto 0")]);
-        assert_eq!(b.handle_key("x"), KeyMatch::NoMatch);
+        let unbound = press(&mut b, "x");
+        let restart = press(&mut b, "g");
+        assert_eq!(
+            (unbound, restart, press(&mut b, "g")),
+            (None, None, commands(&["goto 0"]))
+        );
     }
 
     #[test]
@@ -359,38 +339,33 @@ mod tests {
         let mut b = binds(&[("gg", "goto 0")]);
         b.handle_key("g");
         b.handle_key("g");
-        assert_eq!(b.handle_key("g"), KeyMatch::Partial);
+        let restart = press(&mut b, "g");
+        assert_eq!((restart, press(&mut b, "g")), (None, commands(&["goto 0"])));
     }
 
     #[test]
     fn bind_splits_commands_on_semicolons() {
         let mut b = binds(&[("x", "close;next")]);
-        assert_eq!(
-            press(&mut b, "x"),
-            Some(vec!["close".into(), "next".into()])
-        );
+        assert_eq!(press(&mut b, "x"), commands(&["close", "next"]));
     }
 
     #[test]
     fn bind_keeps_quoted_and_escaped_semicolons() {
         let cmd = r#"exec echo "a;b" 'c;d' e\;f"#;
         let mut b = binds(&[("x", cmd)]);
-        assert_eq!(press(&mut b, "x"), Some(vec![cmd.to_owned()]));
+        assert_eq!(press(&mut b, "x"), commands(&[cmd]));
     }
 
     #[test]
     fn bind_keeps_whitespace_and_empty_commands_between_semicolons() {
         let mut b = binds(&[("x", "close;; next;")]);
-        assert_eq!(
-            press(&mut b, "x"),
-            Some(vec!["close".into(), "".into(), " next".into()])
-        );
+        assert_eq!(press(&mut b, "x"), commands(&["close", "", " next"]));
     }
 
     #[test]
     fn rebinding_keys_replaces_their_commands() {
         let mut b = binds(&[("x", "close"), ("x", "quit")]);
-        assert_eq!(press(&mut b, "x"), Some(vec!["quit".to_owned()]));
+        assert_eq!(press(&mut b, "x"), commands(&["quit"]));
     }
 
     #[test]
@@ -409,14 +384,17 @@ mod tests {
     fn conflicting_bind_leaves_the_existing_bind() {
         let mut b = binds(&[("g", "next")]);
         let _ = b.bind(&keys("gx"), "prev");
-        assert_eq!(press(&mut b, "g"), Some(vec!["next".to_owned()]));
+        assert_eq!(press(&mut b, "g"), commands(&["next"]));
     }
 
     #[test]
     fn second_escape_in_a_row_aborts_instead_of_matching() {
         let mut b = binds(&[("<Escape>", "quit")]);
-        b.handle_key("Escape");
-        assert_eq!(b.handle_key("Escape"), KeyMatch::NoMatch);
+        let first = press(&mut b, "Escape");
+        assert_eq!(
+            (first, press(&mut b, "Escape")),
+            (commands(&["quit"]), None)
+        );
     }
 
     #[test]
@@ -424,7 +402,7 @@ mod tests {
         let mut b = binds(&[("<Escape>", "quit")]);
         b.handle_key("Escape");
         b.handle_key("Escape");
-        assert_eq!(press(&mut b, "Escape"), Some(vec!["quit".to_owned()]));
+        assert_eq!(press(&mut b, "Escape"), commands(&["quit"]));
     }
 
     #[test]
@@ -432,7 +410,7 @@ mod tests {
         let mut b = binds(&[("<Escape>", "quit")]);
         b.handle_key("Escape");
         b.handle_key("x");
-        assert_eq!(press(&mut b, "Escape"), Some(vec!["quit".to_owned()]));
+        assert_eq!(press(&mut b, "Escape"), commands(&["quit"]));
     }
 
     #[test]
@@ -440,13 +418,13 @@ mod tests {
         let mut b = binds(&[("gg", "goto 0")]);
         b.unbind(&keys("g"));
         b.handle_key("g");
-        assert_eq!(press(&mut b, "g"), Some(vec!["goto 0".to_owned()]));
+        assert_eq!(press(&mut b, "g"), commands(&["goto 0"]));
     }
 
     #[test]
     fn unbound_key_no_longer_starts_a_sequence() {
         let mut b = binds(&[("x", "close"), ("x", "")]);
-        assert_eq!(b.handle_key("x"), KeyMatch::NoMatch);
+        assert_eq!(press(&mut b, "x"), None);
     }
 
     #[test]
