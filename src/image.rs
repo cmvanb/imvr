@@ -140,8 +140,15 @@ impl Source {
 
 /// Identifies one [`Loader::request`]; compare it with the latest request
 /// to drop results for images the user already moved past.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct RequestId(u64);
+
+impl RequestId {
+    /// The id after this one.
+    pub fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
 
 /// The outcome of one load request.
 #[derive(Debug)]
@@ -160,7 +167,6 @@ pub struct Loaded {
 /// queues at most one decode behind the running one.
 pub struct Loader {
     shared: Arc<Shared>,
-    next_id: u64,
 }
 
 struct Shared {
@@ -193,18 +199,14 @@ impl Loader {
         std::thread::Builder::new()
             .name("image-loader".to_owned())
             .spawn(move || work(&worker, &results))?;
-        let loader = Self { shared, next_id: 0 };
-        Ok((loader, channel))
+        Ok((Self { shared }, channel))
     }
 
-    /// Queues `source` for decoding without blocking, replacing any request
-    /// that has not started yet.
-    pub fn request(&mut self, source: Source) -> RequestId {
-        let id = RequestId(self.next_id);
-        self.next_id += 1;
+    /// Queues `source` for decoding as request `id` without blocking,
+    /// replacing any request that has not started yet.
+    pub fn request(&mut self, id: RequestId, source: Source) {
         self.shared.lock().pending = Some((id, source));
         self.shared.wake.notify_one();
-        id
     }
 }
 
@@ -680,16 +682,15 @@ mod tests {
         let path = write(dir.path(), "a.png", &red_then_blue(), ImageFormat::Png);
         let (mut loader, results) = Loader::spawn().unwrap();
 
-        let image_id = loader.request(Source::File(path));
+        loader.request(RequestId(1), Source::File(path));
         let first = results.recv().unwrap();
-        let missing_id = loader.request(Source::File(dir.path().join("missing")));
+        loader.request(RequestId(2), Source::File(dir.path().join("missing")));
         let second = results.recv().unwrap();
 
-        assert_eq!(first.id, image_id);
+        assert_eq!(first.id, RequestId(1));
         assert_eq!(first.result.unwrap().frames()[0].bitmap.width(), 2);
-        assert_eq!(second.id, missing_id);
+        assert_eq!(second.id, RequestId(2));
         assert!(matches!(second.result, Err(ImageError::Io(_))));
-        assert_ne!(image_id, missing_id);
     }
 
     #[test]
@@ -706,7 +707,7 @@ mod tests {
             })
             .unwrap();
 
-        let id = loader.request(Source::Memory(Arc::from(png_bytes())));
+        loader.request(RequestId(1), Source::Memory(Arc::from(png_bytes())));
         let mut received = Vec::new();
         while received.is_empty() {
             event_loop
@@ -714,7 +715,7 @@ mod tests {
                 .unwrap();
         }
 
-        assert_eq!(received, [id]);
+        assert_eq!(received, [RequestId(1)]);
     }
 
     #[test]
@@ -728,18 +729,18 @@ mod tests {
         assert!(status.success());
         let (mut loader, results) = Loader::spawn().unwrap();
 
-        let busy = loader.request(Source::File(fifo.clone()));
+        loader.request(RequestId(1), Source::File(fifo.clone()));
         // Opening the FIFO for writing returns once the worker opened it for
         // reading; the worker then blocks until the writer closes it.
         let mut writer = std::fs::File::create(&fifo).unwrap();
-        loader.request(Source::Memory(Arc::from(png_bytes())));
-        let latest = loader.request(Source::Memory(Arc::from(png_bytes())));
+        loader.request(RequestId(2), Source::Memory(Arc::from(png_bytes())));
+        loader.request(RequestId(3), Source::Memory(Arc::from(png_bytes())));
         writer.write_all(&png_bytes()).unwrap();
         drop(writer);
 
         let answered: Vec<RequestId> = (0..2).map(|_| results.recv().unwrap().id).collect();
         drop(loader);
-        assert_eq!(answered, [busy, latest]);
+        assert_eq!(answered, [RequestId(1), RequestId(3)]);
         assert!(results.recv().is_err());
     }
 

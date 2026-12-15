@@ -209,6 +209,7 @@ pub struct App {
     repeat_timer: Option<RegistrationToken>,
     playlist: Playlist,
     loader: Loader,
+    next_request: RequestId,
     pending: Option<(RequestId, LoadKind)>,
     stdin_data: Option<Arc<[u8]>>,
     paths_from_stdin: bool,
@@ -322,6 +323,7 @@ impl App {
             repeat_timer: None,
             playlist: startup.playlist,
             loader,
+            next_request: RequestId::default(),
             pending: None,
             stdin_data: startup.stdin_data,
             paths_from_stdin: startup.paths_from_stdin,
@@ -401,7 +403,10 @@ impl App {
             Some((_, LoadKind::New)) => LoadKind::New,
             _ => kind,
         };
-        self.pending = Some((self.loader.request(source), kind));
+        let id = self.next_request;
+        self.next_request = id.next();
+        self.pending = Some((id, kind));
+        self.loader.request(id, source);
     }
 
     fn on_loaded(&mut self, loaded: Loaded) {
