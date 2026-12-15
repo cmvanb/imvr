@@ -445,6 +445,15 @@ mod tests {
     }
 
     #[test]
+    fn fixture_config_binds_load_into_an_empty_table() {
+        let config = crate::config::Config::parse(include_str!("../tests/fixtures/config"));
+        let mut b = Binds::default();
+        for (k, c) in &config.binds {
+            assert_eq!(b.bind(k, c), Ok(()), "{k}");
+        }
+    }
+
+    #[test]
     fn keys_doc_lists_the_defaults_in_order() {
         let rows: Vec<String> = DEFAULT_BINDS
             .iter()
