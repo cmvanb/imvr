@@ -267,7 +267,6 @@ impl WindowApp for App {
                 self.repeat.leave();
                 self.arm_repeat();
             }
-            WindowEvent::KeyboardEntered => {}
             WindowEvent::RepeatRate(rate) => {
                 self.repeat.set_rate(rate);
                 self.arm_repeat();

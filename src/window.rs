@@ -97,8 +97,6 @@ pub enum WindowEvent {
         /// The raw evdev keycode of the released key.
         keycode: u32,
     },
-    /// The window gained keyboard focus.
-    KeyboardEntered,
     /// The window lost keyboard focus; every held key counts as released.
     KeyboardLeft,
     /// The user's key repeat settings.
@@ -225,7 +223,6 @@ impl Window {
             scaling,
             qh: qh.clone(),
             keyboard: None,
-            keyboard_focused: false,
             pointer: None,
             xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
             keymap: None,
@@ -340,7 +337,6 @@ struct Shell {
     scaling: Scaling,
     qh: QueueHandle<Shell>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
-    keyboard_focused: bool,
     pointer: Option<ThemedPointer>,
     xkb_context: xkb::Context,
     keymap: Option<xkb::Keymap>,
@@ -385,13 +381,6 @@ impl Shell {
                 scale,
             });
             self.redraw.requested = true;
-        }
-    }
-
-    fn leave_keyboard(&mut self) {
-        if self.keyboard_focused {
-            self.keyboard_focused = false;
-            self.events.push_back(WindowEvent::KeyboardLeft);
         }
     }
 
@@ -577,7 +566,7 @@ impl SeatHandler for Shell {
             Capability::Keyboard => {
                 if let Some(keyboard) = self.keyboard.take() {
                     keyboard.release();
-                    self.leave_keyboard();
+                    self.events.push_back(WindowEvent::KeyboardLeft);
                 }
             }
             Capability::Pointer => {
@@ -604,10 +593,6 @@ impl KeyboardHandler for Shell {
         _: &[u32],
         _: &[Keysym],
     ) {
-        if !self.keyboard_focused {
-            self.keyboard_focused = true;
-            self.events.push_back(WindowEvent::KeyboardEntered);
-        }
     }
 
     fn leave(
@@ -618,7 +603,7 @@ impl KeyboardHandler for Shell {
         _: &wl_surface::WlSurface,
         _: u32,
     ) {
-        self.leave_keyboard();
+        self.events.push_back(WindowEvent::KeyboardLeft);
     }
 
     fn press_key(
