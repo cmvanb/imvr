@@ -138,7 +138,7 @@ impl Slideshow {
             return None;
         }
         let duration = Duration::try_from_secs_f64(self.duration).ok()?;
-        Some(since + duration.saturating_sub(self.elapsed))
+        since.checked_add(duration.saturating_sub(self.elapsed))
     }
 }
 
@@ -1209,6 +1209,18 @@ mod tests {
         );
         h.advance(Duration::from_millis(1));
         assert_eq!(h.position(), "[4/5]");
+    }
+
+    #[test]
+    fn slideshow_longer_than_the_clock_can_reach_never_steps() {
+        let fx = Fixture::new();
+        fx.five();
+        let mut s = startup(&[&fx.path]);
+        s.options.slideshow_duration = 1e19;
+        let mut h = Harness::open(s);
+
+        h.advance(Duration::from_secs(60));
+        assert_eq!(h.position(), "[1/5]");
     }
 
     #[test]
