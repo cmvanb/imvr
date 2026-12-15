@@ -12,8 +12,7 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 
 ## Parsing rules
 
-- Options are single letters, parsed like `getopt` with the option string
-  `frdxhvli:u:s:n:b:t:c:w:W:H:`.
+- Options are single letters.
 - Flags cluster: `-fx` equals `-f -x`.
 - A value can follow its option directly or as the next argument: `-t5`
   equals `-t 5`.

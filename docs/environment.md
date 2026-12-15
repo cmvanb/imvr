@@ -5,7 +5,6 @@
 imvr sets these variables for every `exec` command and for every `open`
 argument and template it expands through `sh`. Templates that expand
 without `sh` read the same values.
-`Snapshot::vars` in `src/expand.rs` formats them.
 
 | Variable | Value | Example |
 | --- | --- | --- |

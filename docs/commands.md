@@ -1,8 +1,5 @@
 # Commands
 
-This page lists every command that `src/command.rs` parses and what
-`App::execute` in `src/app.rs` does with it.
-
 Commands come from four places, and all of them use the same parser:
 
 - the `:` console,
@@ -249,7 +246,7 @@ Exits imvr.
 
 ## Aliases
 
-The built-in aliases are fixed in `BUILTIN_ALIASES` in `src/command.rs`:
+The built-in aliases:
 
 | Alias | Command |
 | --- | --- |
