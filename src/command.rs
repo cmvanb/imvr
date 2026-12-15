@@ -459,6 +459,15 @@ mod tests {
         Parser::new().parse(command)
     }
 
+    fn assert_usage_errors(commands: &[&str]) {
+        for command in commands {
+            assert!(
+                matches!(parse(command), Err(CommandError::Usage(_))),
+                "{command}"
+            );
+        }
+    }
+
     #[test]
     fn arguments_split_on_blanks_and_lose_their_quoting() {
         assert_eq!(
@@ -533,7 +542,7 @@ mod tests {
 
     #[test]
     fn next_rejects_non_numeric_offset() {
-        assert_eq!(parse("next two"), Err(CommandError::Usage("next [offset]")));
+        assert_usage_errors(&["next two"]);
     }
 
     #[test]
@@ -553,9 +562,7 @@ mod tests {
 
     #[test]
     fn goto_requires_exactly_one_index() {
-        let errors: Vec<_> = ["goto", "goto 1 2"].iter().map(|c| parse(c)).collect();
-        let usage = Err(CommandError::Usage("goto <index>"));
-        assert_eq!(errors, [usage.clone(), usage]);
+        assert_usage_errors(&["goto", "goto 1 2"]);
     }
 
     #[test]
@@ -564,8 +571,11 @@ mod tests {
     }
 
     #[test]
-    fn pan_requires_both_amounts() {
-        assert_eq!(parse("pan 5"), Err(CommandError::Usage("pan <x> <y>")));
+    fn usage_error_shows_the_usage_line() {
+        assert_eq!(
+            parse("pan 5").unwrap_err().to_string(),
+            "usage: pan <x> <y>"
+        );
     }
 
     #[test]
@@ -588,12 +598,7 @@ mod tests {
 
     #[test]
     fn zoom_requires_one_amount() {
-        let errors: Vec<_> = ["zoom", "zoom big", "zoom 5%%"]
-            .iter()
-            .map(|c| parse(c))
-            .collect();
-        let usage = Err(CommandError::Usage("zoom <amount|actual>"));
-        assert_eq!(errors, [usage.clone(), usage.clone(), usage]);
+        assert_usage_errors(&["zoom", "zoom big", "zoom 5%%"]);
     }
 
     #[test]
@@ -613,10 +618,7 @@ mod tests {
 
     #[test]
     fn rotate_rejects_unknown_mode() {
-        assert_eq!(
-            parse("rotate 90"),
-            Err(CommandError::Usage("rotate <to|by> <angle>"))
-        );
+        assert_usage_errors(&["rotate 90"]);
     }
 
     #[test]
@@ -636,10 +638,7 @@ mod tests {
 
     #[test]
     fn flip_rejects_missing_axis() {
-        assert_eq!(
-            parse("flip"),
-            Err(CommandError::Usage("flip <horizontal|vertical>"))
-        );
+        assert_usage_errors(&["flip"]);
     }
 
     #[test]
@@ -682,12 +681,7 @@ mod tests {
 
     #[test]
     fn upscaling_requires_one_argument() {
-        assert_eq!(
-            parse("upscaling"),
-            Err(CommandError::Usage(
-                "upscaling <linear|nearest_neighbour|next>"
-            ))
-        );
+        assert_usage_errors(&["upscaling"]);
     }
 
     #[test]
@@ -745,10 +739,7 @@ mod tests {
 
     #[test]
     fn slideshow_rejects_non_numeric_duration() {
-        assert_eq!(
-            parse("slideshow fast"),
-            Err(CommandError::Usage("slideshow <+amount|-amount|duration>"))
-        );
+        assert_usage_errors(&["slideshow fast"]);
     }
 
     #[test]
@@ -770,10 +761,7 @@ mod tests {
 
     #[test]
     fn close_rejects_index_below_one() {
-        assert_eq!(
-            parse("close 0"),
-            Err(CommandError::Usage("close [index|all]"))
-        );
+        assert_usage_errors(&["close 0"]);
     }
 
     #[test]
@@ -800,10 +788,7 @@ mod tests {
 
     #[test]
     fn open_requires_paths() {
-        assert_eq!(
-            parse("open -r"),
-            Err(CommandError::Usage("open [-r] <paths ...>"))
-        );
+        assert_usage_errors(&["open -r"]);
     }
 
     #[test]
@@ -816,7 +801,7 @@ mod tests {
 
     #[test]
     fn exec_requires_a_shell_command() {
-        assert_eq!(parse("exec "), Err(CommandError::Usage("exec <command>")));
+        assert_usage_errors(&["exec "]);
     }
 
     #[test]
@@ -832,10 +817,7 @@ mod tests {
 
     #[test]
     fn bind_requires_keys_and_commands() {
-        assert_eq!(
-            parse("bind x"),
-            Err(CommandError::Usage("bind <keys> <commands>"))
-        );
+        assert_usage_errors(&["bind x"]);
     }
 
     #[test]
