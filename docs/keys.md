@@ -48,7 +48,7 @@ These forms are errors:
 | empty | `no keys given` |
 | `<` without `>` | `unclosed '<'` |
 | `<>` | `empty '<>'` |
-| keys that start with `<Shift+` and a lowercase letter, as `<Shift+n>` | `'<keys>' is the legacy bind syntax; <Shift+n> would now be <Shift+N>`. imvr warns and skips the bind. |
+| `<Shift+` and a lowercase letter, as `<Shift+n>` | `'<Shift+n>' never matches: Shift with a letter arrives uppercase, write <Shift+N>`. imvr warns and skips the bind. |
 
 imvr prints each error as `invalid key combination '<keys>': <error>`.
 

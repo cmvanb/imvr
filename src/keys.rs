@@ -18,10 +18,12 @@ pub enum KeyParseError {
     /// A `<>` block names no key.
     #[error("empty '<>'")]
     EmptyName,
-    /// Keys start with the legacy `<Shift+n>` form, which is ignored with a
-    /// warning. The current form is `<Shift+N>`.
-    #[error("'{0}' is the legacy bind syntax; <Shift+n> would now be <Shift+N>")]
-    LegacyShift(String),
+    /// A key names Shift with a lowercase letter, such as `<Shift+n>`.
+    #[error(
+        "'<Shift+{0}>' never matches: Shift with a letter arrives uppercase, write <Shift+{upper}>",
+        upper = .0.to_ascii_uppercase()
+    )]
+    LowercaseShift(char),
 }
 
 /// A bind that cannot be added.
@@ -88,12 +90,6 @@ impl FromStr for KeySequence {
     /// Parses bind syntax: each plain character is one key, and `<name>`
     /// is one key with a multi-character name, such as `<Ctrl+a>p`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let legacy = s
-            .strip_prefix("<Shift+")
-            .is_some_and(|rest| matches!(rest.as_bytes(), [b'a'..=b'z', b'>', ..]));
-        if legacy {
-            return Err(KeyParseError::LegacyShift(s.to_owned()));
-        }
         let mut keys = Vec::new();
         let mut rest = s;
         while let Some(c) = rest.chars().next() {
@@ -102,6 +98,11 @@ impl FromStr for KeySequence {
                 let name = &rest[1..end];
                 if name.is_empty() {
                     return Err(KeyParseError::EmptyName);
+                }
+                if let Some(&[letter @ b'a'..=b'z']) =
+                    name.strip_prefix("Shift+").map(str::as_bytes)
+                {
+                    return Err(KeyParseError::LowercaseShift(char::from(letter)));
                 }
                 keys.push(name.to_owned());
                 rest = &rest[end + 1..];
@@ -485,10 +486,21 @@ mod tests {
     }
 
     #[test]
-    fn key_sequence_rejects_legacy_shift_with_lowercase_letter() {
+    fn key_sequence_rejects_shift_with_lowercase_letter_anywhere() {
+        for keys in ["<Shift+n>", "g<Shift+n>"] {
+            assert_eq!(
+                keys.parse::<KeySequence>(),
+                Err(KeyParseError::LowercaseShift('n')),
+                "{keys}"
+            );
+        }
+    }
+
+    #[test]
+    fn lowercase_shift_error_suggests_the_uppercase_letter() {
         assert_eq!(
-            "<Shift+n>".parse::<KeySequence>(),
-            Err(KeyParseError::LegacyShift("<Shift+n>".to_owned()))
+            KeyParseError::LowercaseShift('n').to_string(),
+            "'<Shift+n>' never matches: Shift with a letter arrives uppercase, write <Shift+N>"
         );
     }
 

@@ -91,7 +91,7 @@ fn run() -> anyhow::Result<ExitCode> {
             Ok(()) => {}
             Err(
                 err @ BindError::Invalid {
-                    reason: KeyParseError::LegacyShift(_),
+                    reason: KeyParseError::LowercaseShift(_),
                     ..
                 },
             ) => eprintln!("imvr: {err}"),
