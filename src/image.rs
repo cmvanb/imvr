@@ -228,19 +228,11 @@ fn decode(bytes: &[u8], path: Option<&Path>) -> Result<Image, ImageError> {
             }
         }
         Ok(ImageFormat::Avif) => heif(bytes),
-        Ok(format) => {
-            let mut reader = ImageReader::with_format(cursor(), format);
-            reader.no_limits();
-            still(reader.into_decoder()?)
-        }
+        Ok(format) => still_as(bytes, format),
         Err(_) if is_heif(bytes) => heif(bytes),
         Err(_) if is_jpeg_xl(bytes) => jpeg_xl(bytes),
         Err(_) if looks_like_svg(bytes) => svg(bytes, path.and_then(Path::parent)),
-        Err(_) if has_extension(path, "tga") => {
-            let mut reader = ImageReader::with_format(cursor(), ImageFormat::Tga);
-            reader.no_limits();
-            still(reader.into_decoder()?)
-        }
+        Err(_) if has_extension(path, "tga") => still_as(bytes, ImageFormat::Tga),
         Err(_) => Err(ImageError::Unsupported),
     }
 }
@@ -374,6 +366,12 @@ fn svg(bytes: &[u8], base_dir: Option<&Path>) -> Result<Image, ImageError> {
 fn unlimited<D: ImageDecoder>(mut decoder: D) -> Result<D, ImageError> {
     decoder.set_limits(Limits::no_limits())?;
     Ok(decoder)
+}
+
+fn still_as(bytes: &[u8], format: ImageFormat) -> Result<Image, ImageError> {
+    let mut reader = ImageReader::with_format(io::Cursor::new(bytes), format);
+    reader.no_limits();
+    still(reader.into_decoder()?)
 }
 
 fn still(mut decoder: impl ImageDecoder) -> Result<Image, ImageError> {
