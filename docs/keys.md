@@ -105,16 +105,8 @@ state.
 
 ## Default binds
 
-The default binds are `DEFAULT_BINDS` in `src/keys.rs`, in the order
-imvr adds them. `suppress_default_binds` removes all of them.
-
-The table below is generated from `DEFAULT_BINDS`. To regenerate it, run
-this command in the repository root:
-
-```sh
-sed -n '/^pub const DEFAULT_BINDS/,/^];/p' src/keys.rs \
-	| sed -n 's/^    ("\(.*\)", "\(.*\)"),$/| `\1` | `\2` |/p'
-```
+imvr adds the default binds in this order. `suppress_default_binds` removes
+all of them.
 
 | Keys | Commands |
 | --- | --- |

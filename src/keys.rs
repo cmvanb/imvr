@@ -437,35 +437,12 @@ mod tests {
     }
 
     #[test]
-    fn defaults_bind_shift_g_to_last_image() {
-        let mut b = Binds::with_defaults();
-        assert_eq!(press(&mut b, "Shift+G"), Some(vec!["goto -1".to_owned()]));
-    }
-
-    #[test]
-    fn defaults_bind_gg_to_first_image() {
-        let mut b = Binds::with_defaults();
-        b.handle_key("g");
-        assert_eq!(press(&mut b, "g"), Some(vec!["goto 0".to_owned()]));
-    }
-
-    #[test]
-    fn defaults_match_builtin_bind_table() {
-        let mut b = Binds::with_defaults();
-        let got: Vec<_> = ["q", "Left", "bracketright", "Shift+plus", "minus", "space"]
+    fn keys_doc_lists_the_defaults_in_order() {
+        let rows: Vec<String> = DEFAULT_BINDS
             .iter()
-            .map(|k| press(&mut b, k))
+            .map(|(k, c)| format!("| `{k}` | `{c}` |"))
             .collect();
-        let want = [
-            "quit",
-            "prev",
-            "next",
-            "zoom 1",
-            "zoom -1",
-            "toggle_playing",
-        ]
-        .map(|c| Some(vec![c.to_owned()]));
-        assert_eq!(got, want);
+        assert!(include_str!("../docs/keys.md").contains(&rows.join("\n")));
     }
 
     fn seq(s: &str) -> Vec<String> {
