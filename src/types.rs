@@ -1,4 +1,4 @@
-//! Domain types shared by configuration, commands, layout, and rendering.
+//! Values parsed from the config file, the command line, and commands.
 
 use std::fmt;
 use std::str::FromStr;
@@ -173,12 +173,6 @@ impl FromStr for Background {
     }
 }
 
-/// Parses a boolean: `1`, `yes`, `true`, and `on` are true, anything else
-/// is false.
-pub fn parse_bool(s: &str) -> bool {
-    matches!(s, "1" | "yes" | "true" | "on")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,14 +249,5 @@ mod tests {
             Background::from_str("ff0000").unwrap(),
             Background::Solid(Rgb { r: 255, g: 0, b: 0 })
         );
-    }
-
-    #[test]
-    fn bool_accepts_truthy_words_only() {
-        let truthy: Vec<bool> = ["1", "yes", "true", "on", "TRUE", "0"]
-            .iter()
-            .map(|s| parse_bool(s))
-            .collect();
-        assert_eq!(truthy, [true, true, true, true, false, false]);
     }
 }

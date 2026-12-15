@@ -6,7 +6,7 @@ use std::{fs, io};
 
 use thiserror::Error;
 
-use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, parse_alpha, parse_bool};
+use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, parse_alpha};
 
 /// Where the view centres an image when it is shown, as fractions of the
 /// image size: 0.5 is the middle.
@@ -377,6 +377,11 @@ fn leading_float(s: &str) -> f64 {
         .filter(|&end| t.is_char_boundary(end))
         .find_map(|end| t[..end].parse().ok())
         .unwrap_or(0.0)
+}
+
+/// `1`, `yes`, `true`, and `on` are true, anything else is false.
+fn parse_bool(s: &str) -> bool {
+    matches!(s, "1" | "yes" | "true" | "on")
 }
 
 fn is_c_space(c: char) -> bool {
