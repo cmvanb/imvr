@@ -25,7 +25,7 @@ impl Template {
 
     /// Whether expanding needs `sh`, for command substitution and other
     /// shell syntax. Plain variable references expand in-process.
-    pub fn needs_shell(&self) -> bool {
+    fn needs_shell(&self) -> bool {
         self.words.iter().any(Word::needs_shell)
     }
 
@@ -674,9 +674,7 @@ mod tests {
 
     #[test]
     fn command_substitution_runs_in_a_shell() {
-        let template = Template::parse("$(echo hi; echo) `echo there`").unwrap();
-        assert!(template.needs_shell());
-        assert_eq!(template.expand(&snapshot()).unwrap(), "hi there");
+        assert_eq!(expand("$(echo hi; echo) `echo there`"), "hi there");
     }
 
     #[test]

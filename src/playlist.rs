@@ -104,7 +104,7 @@ pub fn stdin_role<S: AsRef<OsStr>>(args: &[S]) -> Result<StdinRole, InputError> 
 
 /// Reads newline-separated paths, skipping empty lines. Only the newline
 /// is stripped; other whitespace is part of the path.
-pub fn read_paths<R: BufRead>(reader: R) -> impl Iterator<Item = io::Result<PathBuf>> {
+fn read_paths<R: BufRead>(reader: R) -> impl Iterator<Item = io::Result<PathBuf>> {
     reader.split(b'\n').filter_map(|line| match line {
         Ok(line) if line.is_empty() => None,
         Ok(line) => Some(Ok(PathBuf::from(OsString::from_vec(line)))),
