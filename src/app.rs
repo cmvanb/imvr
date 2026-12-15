@@ -341,26 +341,27 @@ impl App {
     }
 
     fn start(&mut self) {
-        if let Some(spec) = self.start.clone() {
-            let arrival = if self.paths_from_stdin {
-                Arrival::Streaming
-            } else {
-                Arrival::Complete
-            };
-            match self.playlist.select_start(&spec, arrival) {
-                StartOutcome::Selected => self.start = None,
-                StartOutcome::Pending => {}
-                StartOutcome::Invalid => {
-                    log(&format!("Invalid starting image: {spec}"));
-                    self.start = None;
-                }
-            }
-        }
+        self.select_start(if self.paths_from_stdin {
+            Arrival::Streaming
+        } else {
+            Arrival::Complete
+        });
         for command in std::mem::take(&mut self.commands) {
             self.run_command(&command);
         }
         self.schedule_slideshow();
         self.refresh();
+    }
+
+    /// Selects the `-n` image once it can be found, logging when it never can.
+    fn select_start(&mut self, arrival: Arrival) {
+        let Some(spec) = &self.start else { return };
+        match self.playlist.select_start(spec, arrival) {
+            StartOutcome::Pending => return,
+            StartOutcome::Selected => {}
+            StartOutcome::Invalid => log(&format!("Invalid starting image: {spec}")),
+        }
+        self.start = None;
     }
 
     /// Applies the effects of any state change: quits once a non-looping
@@ -453,18 +454,7 @@ impl App {
             }
             calloop::channel::Event::Closed => Arrival::Complete,
         };
-        if let Some(spec) = self.start.clone() {
-            match self.playlist.select_start(&spec, arrival) {
-                StartOutcome::Selected => self.start = None,
-                StartOutcome::Pending => {}
-                StartOutcome::Invalid => {
-                    if arrival == Arrival::Complete {
-                        log(&format!("Invalid starting image: {spec}"));
-                        self.start = None;
-                    }
-                }
-            }
-        }
+        self.select_start(arrival);
         self.refresh();
     }
 
