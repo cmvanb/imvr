@@ -21,7 +21,7 @@ use crate::render::{self, Canvas, Texture};
 use crate::repeat::{KeyRepeat, RepeatRate};
 use crate::text::{self, Font, FontSpec, Overlay, OverlayPosition};
 use crate::viewport::{Flip, Size, Viewport, ZoomAnchor};
-use crate::window::{KeyPress, RepeatInfo, Window, WindowApp, WindowEvent, WindowOptions};
+use crate::window::{KeyPress, Window, WindowApp, WindowEvent, WindowOptions};
 
 /// Everything the viewer needs at startup, already merged from the config
 /// file and the command line.
@@ -273,14 +273,8 @@ impl WindowApp for App {
                 self.arm_repeat();
             }
             WindowEvent::KeyboardEntered => {}
-            WindowEvent::RepeatInfo(info) => {
-                self.repeat.set_rate(match info {
-                    RepeatInfo::Disabled => RepeatRate::Disabled,
-                    RepeatInfo::Enabled { rate, delay } => RepeatRate::Enabled {
-                        delay,
-                        interval: Duration::from_secs(1) / rate.get(),
-                    },
-                });
+            WindowEvent::RepeatRate(rate) => {
+                self.repeat.set_rate(rate);
                 self.arm_repeat();
             }
             WindowEvent::Dragged { dx, dy } => {

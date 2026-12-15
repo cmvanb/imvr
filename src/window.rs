@@ -1,7 +1,6 @@
 //! The Wayland window: surface, buffers, and input events.
 
 use std::collections::VecDeque;
-use std::num::NonZeroU32;
 use std::time::Duration;
 
 use calloop::LoopHandle;
@@ -39,6 +38,7 @@ use wayland_client::{ConnectError, Connection, DispatchError, EventQueue, Proxy,
 use xkbcommon::xkb;
 
 use crate::keys::Modifiers;
+use crate::repeat::RepeatRate;
 
 const BTN_LEFT: u32 = 0x110;
 
@@ -90,7 +90,7 @@ pub enum WindowEvent {
     /// A key went down.
     KeyPressed(KeyPress),
     /// The compositor repeated a held key. Only sent by compositors that do
-    /// key repeat themselves, after [`RepeatInfo::Disabled`].
+    /// key repeat themselves, after [`RepeatRate::Disabled`].
     KeyRepeated(KeyPress),
     /// A key went up.
     KeyReleased {
@@ -102,7 +102,7 @@ pub enum WindowEvent {
     /// The window lost keyboard focus; every held key counts as released.
     KeyboardLeft,
     /// The user's key repeat settings.
-    RepeatInfo(RepeatInfo),
+    RepeatRate(RepeatRate),
     /// The pointer moved with the left button held.
     Dragged {
         /// Horizontal motion in buffer pixels.
@@ -121,32 +121,6 @@ pub enum WindowEvent {
         /// Vertical scroll amount, as reported by the compositor; positive scrolls down.
         dy: f64,
     },
-}
-
-/// The user's key repeat settings, as the compositor reports them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepeatInfo {
-    /// Held keys do not repeat.
-    Disabled,
-    /// Held keys repeat `rate` times per second after `delay`.
-    Enabled {
-        /// Repeats per second.
-        rate: NonZeroU32,
-        /// Time from press to the first repeat.
-        delay: Duration,
-    },
-}
-
-impl From<keyboard::RepeatInfo> for RepeatInfo {
-    fn from(info: keyboard::RepeatInfo) -> Self {
-        match info {
-            keyboard::RepeatInfo::Repeat { rate, delay } => RepeatInfo::Enabled {
-                rate,
-                delay: Duration::from_millis(u64::from(delay)),
-            },
-            keyboard::RepeatInfo::Disable => RepeatInfo::Disabled,
-        }
-    }
 }
 
 /// A buffer to draw one frame into.
@@ -728,8 +702,14 @@ impl KeyboardHandler for Shell {
         _: &wl_keyboard::WlKeyboard,
         info: keyboard::RepeatInfo,
     ) {
-        self.events
-            .push_back(WindowEvent::RepeatInfo(RepeatInfo::from(info)));
+        let rate = match info {
+            keyboard::RepeatInfo::Repeat { rate, delay } => RepeatRate::Enabled {
+                delay: Duration::from_millis(u64::from(delay)),
+                interval: Duration::from_secs(1) / rate.get(),
+            },
+            keyboard::RepeatInfo::Disable => RepeatRate::Disabled,
+        };
+        self.events.push_back(WindowEvent::RepeatRate(rate));
     }
 
     fn update_keymap(
