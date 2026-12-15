@@ -108,14 +108,16 @@ fn history_back(line: &mut Line, history: &[String]) {
 }
 
 fn history_forward(line: &mut Line, history: &[String]) {
-    let Some(browse) = &mut line.browsing else {
+    let Some(browse) = line.browsing.take() else {
         return;
     };
-    if browse.item + 1 < history.len() {
-        browse.item += 1;
-        line.text.clone_from(&history[browse.item]);
-    } else if let Some(browse) = line.browsing.take() {
-        line.text = browse.typed;
+    let item = browse.item + 1;
+    match history.get(item) {
+        Some(text) => {
+            line.text.clone_from(text);
+            line.browsing = Some(Browse { item, ..browse });
+        }
+        None => line.text = browse.typed,
     }
     line.cursor = line.text.len();
 }
@@ -225,6 +227,21 @@ mod tests {
             (newest.as_deref(), c.prompt()),
             (Some("zoom 1"), Some(("next", 4)))
         );
+    }
+
+    #[test]
+    fn down_after_up_shows_the_newer_line() {
+        let mut c = Console::default();
+        for line in ["next", "zoom 1"] {
+            c.activate();
+            c.input(line);
+            c.key("Return");
+        }
+        c.activate();
+        c.key("Up");
+        c.key("Up");
+        c.key("Ctrl+n");
+        assert_eq!(c.prompt(), Some(("zoom 1", 6)));
     }
 
     #[test]
