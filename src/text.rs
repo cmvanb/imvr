@@ -49,7 +49,6 @@ impl FromStr for FontSpec {
 /// Where the overlay sits in the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OverlayPosition {
-    /// Along the top edge, the default.
     #[default]
     Top,
     /// Along the bottom edge, as `overlay_position_bottom` asks.
@@ -175,7 +174,7 @@ pub enum FontError {
     NoFonts,
 }
 
-/// A loaded system font at the size the overlay uses.
+/// A loaded system font at the point size the overlay and console use.
 pub struct Font {
     font: FontVec,
     size: u32,
@@ -215,7 +214,7 @@ impl Font {
 }
 
 /// The font file and face index fontconfig picks for `family`, or `None`
-/// when `fc-match` is unavailable.
+/// when `fc-match` is missing, fails, or prints no usable answer.
 fn fontconfig_match(family: &str) -> Option<(PathBuf, u32)> {
     let mut pattern = String::new();
     for c in family.chars() {

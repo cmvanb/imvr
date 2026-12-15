@@ -41,7 +41,7 @@ pub enum ScalingMode {
 impl ScalingMode {
     const CYCLE: [Self; 4] = [Self::None, Self::Shrink, Self::Full, Self::Crop];
 
-    /// The mode after this one, wrapping around, as `scaling next` does.
+    /// The mode after this one, wrapping around.
     pub fn next(self) -> Self {
         let i = Self::CYCLE.iter().position(|&m| m == self).unwrap_or(0);
         Self::CYCLE[(i + 1) % Self::CYCLE.len()]
@@ -83,7 +83,7 @@ pub enum Upscaling {
 }
 
 impl Upscaling {
-    /// The method after this one, wrapping around, as `upscaling next` does.
+    /// The method after this one, wrapping around.
     pub fn next(self) -> Self {
         match self {
             Self::Linear => Self::NearestNeighbour,

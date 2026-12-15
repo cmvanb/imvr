@@ -98,7 +98,7 @@ pub enum Command {
     Overlay,
     /// Recenter the image.
     Center,
-    /// Reset the view: center, and rescale with the current scaling mode.
+    /// Clear rotation and flip, then rescale with the current scaling mode.
     Reset,
     /// Load the next frame of an animated image.
     NextFrame,
@@ -201,7 +201,7 @@ impl Slideshow {
 pub enum Zoom {
     /// Show the image at 100%.
     Actual,
-    /// Multiply the current scale by this factor, keeping the window center
+    /// Multiply the current scale by this factor, keeping the image center
     /// fixed. `zoom N` is 1.04^N and `zoom N%` is N/100.
     By(f64),
 }
