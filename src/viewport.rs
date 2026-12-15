@@ -5,14 +5,11 @@ use crate::types::ScalingMode;
 /// A width and height in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Size {
-    /// Width in pixels.
     pub width: u32,
-    /// Height in pixels.
     pub height: u32,
 }
 
 impl Size {
-    /// A size of `width` by `height` pixels.
     pub fn new(width: u32, height: u32) -> Self {
         Self { width, height }
     }
@@ -24,10 +21,12 @@ const MAX_SCALE: f64 = 100.0;
 /// The fixed point of a zoom.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ZoomAnchor {
-    /// The center of the image, as keyboard and command zooms use.
     ImageCenter,
     /// A window position in buffer pixels, such as the mouse pointer.
-    Point { x: f64, y: f64 },
+    Point {
+        x: f64,
+        y: f64,
+    },
 }
 
 /// The axis a flip mirrors across.
@@ -81,8 +80,7 @@ impl Viewport {
         self.scale
     }
 
-    /// Sizes and centers the image as `mode` asks. Called when an image is
-    /// shown, the scaling mode changes, or the view is reset.
+    /// Sizes and centers the image as `mode` asks.
     pub fn rescale(&mut self, image: Size, mode: ScalingMode) {
         let fits = self.window.width > image.width && self.window.height > image.height;
         match mode {
@@ -111,8 +109,8 @@ impl Viewport {
         self.locked = false;
     }
 
-    /// Moves the image by `dx`, `dy` screen pixels, as the `pan` command and
-    /// mouse drag do, stopping once it would leave the window entirely.
+    /// Moves the image by `dx`, `dy` screen pixels, stopping once it would
+    /// leave the window entirely.
     pub fn pan(&mut self, dx: i32, dy: i32, image: Size) {
         let w = (image.width as f64 * self.scale) as i32;
         let h = (image.height as f64 * self.scale) as i32;
@@ -129,15 +127,14 @@ impl Viewport {
         self.locked = true;
     }
 
-    /// Zooms by `amount` steps of 4%, negative to zoom out, as the `zoom`
-    /// command and the scroll wheel do.
+    /// Zooms by `amount` steps of 4%, negative to zoom out.
     pub fn zoom(&mut self, image: Size, anchor: ZoomAnchor, amount: i32) {
         self.scale_by(image, anchor, 1.04f64.powf(amount as f64));
     }
 
-    /// Multiplies the scale by `factor`, limited to 0.1 through 100, as
-    /// `zoom <percent>%` and pinch gestures do. An image narrower or shorter
-    /// than the window is pulled toward the window center on that axis.
+    /// Multiplies the scale by `factor`, limited to 0.1 through 100. An image
+    /// narrower or shorter than the window is pulled toward the window center
+    /// on that axis.
     pub fn scale_by(&mut self, image: Size, anchor: ZoomAnchor, factor: f64) {
         let prev_scale = self.scale;
         let (iw, ih) = (image.width as f64, image.height as f64);
@@ -210,16 +207,15 @@ impl Viewport {
         }
     }
 
-    /// Clears rotation and mirroring. Called on `reset` and when switching
-    /// images.
+    /// Clears rotation and mirroring.
     pub fn reset_transform(&mut self) {
         self.mirrored = false;
         self.rotation = 0.0;
     }
 
-    /// Adapts to a new window size on every resize. Unless the user has
-    /// zoomed, panned, centered, or chosen actual size since the last fit,
-    /// the image is refitted with `mode`.
+    /// Adapts to a new window size. Unless the user has zoomed, panned,
+    /// centered, or chosen actual size since the last fit, the image is
+    /// refitted with `mode`.
     pub fn resize(&mut self, window: Size, image: Option<Size>, mode: ScalingMode) {
         self.window = window;
         if self.locked {
@@ -230,16 +226,15 @@ impl Viewport {
         }
     }
 
-    /// Sets where an image larger than the window is placed when centered, as
-    /// the `initial_pan` option does: 0 shows the left or top edge, 1 the
-    /// right or bottom edge. Defaults to 0.5 on both axes.
+    /// Sets where an image larger than the window is placed when centered:
+    /// 0 shows the left or top edge, 1 the right or bottom edge. Defaults to
+    /// 0.5 on both axes.
     pub fn set_pan_factor(&mut self, x: f64, y: f64) {
         self.pan_factor = (x, y);
     }
 
     /// Centers the image on each axis where it is smaller than the window and
-    /// places it by the pan factor where it is larger, as the `center`
-    /// command does.
+    /// places it by the pan factor where it is larger.
     pub fn center(&mut self, image: Size) {
         let x = self.window.width as f64 - image.width as f64 * self.scale;
         let y = self.window.height as f64 - image.height as f64 * self.scale;
