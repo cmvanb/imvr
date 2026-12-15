@@ -6,7 +6,7 @@ use std::{fs, io};
 
 use thiserror::Error;
 
-use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, parse_alpha};
+use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, leading_int, parse_alpha};
 
 /// Where the view centres an image when it is shown, as fractions of the
 /// image size: 0.5 is the middle.
@@ -33,9 +33,9 @@ pub struct Options {
     /// Start fullscreen.
     pub fullscreen: bool,
     /// Initial window width.
-    pub width: i32,
+    pub width: u32,
     /// Initial window height.
-    pub height: i32,
+    pub height: u32,
     /// Start with the overlay visible.
     pub overlay: bool,
     /// Filter used when drawing images larger than actual size.
@@ -301,10 +301,12 @@ impl Options {
             option: name.to_owned(),
             source,
         };
+        let int = |value: &str| leading_int(value).map_or(0, |(n, _)| n);
+        let size = |value: &str| u32::try_from(int(value).max(0)).unwrap_or(u32::MAX);
         match name {
             "fullscreen" => self.fullscreen = parse_bool(value),
-            "width" => self.width = leading_int(value).0,
-            "height" => self.height = leading_int(value).0,
+            "width" => self.width = size(value),
+            "height" => self.height = size(value),
             "overlay" => self.overlay = parse_bool(value),
             "upscaling_method" => self.upscaling_method = value.parse().map_err(invalid)?,
             "recursive" => self.recursive = parse_bool(value),
@@ -312,11 +314,10 @@ impl Options {
             "list_files_at_exit" => self.list_files_at_exit = parse_bool(value),
             "scaling_mode" => self.scaling_mode = value.parse().map_err(invalid)?,
             "initial_pan" => {
-                let (x, rest) = leading_int(value);
-                let (y, _) = leading_int(rest);
+                let (x, rest) = leading_int(value).unwrap_or((0, value));
                 self.initial_pan = PanFactor {
-                    x: f64::from(x) / 100.0,
-                    y: f64::from(y) / 100.0,
+                    x: x as f64 / 100.0,
+                    y: int(rest) as f64 / 100.0,
                 };
             }
             "background" => self.background = value.parse().map_err(invalid)?,
@@ -336,7 +337,7 @@ impl Options {
                 self.overlay_font = match value.split_once(':') {
                     Some((name, size)) => Font {
                         name: name.to_owned(),
-                        size: leading_int(size).0,
+                        size: int(size).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
                     },
                     None => Font {
                         name: value.to_owned(),
@@ -350,24 +351,6 @@ impl Options {
         }
         Ok(())
     }
-}
-
-/// Reads a leading base-10 integer the way C `strtol` does, returning it
-/// and the text after it, or 0 and the whole input when there is none.
-fn leading_int(s: &str) -> (i32, &str) {
-    let t = s.trim_start_matches(is_c_space);
-    let sign = usize::from(t.starts_with(['+', '-']));
-    let digits = t[sign..].bytes().take_while(u8::is_ascii_digit).count();
-    if digits == 0 {
-        return (0, s);
-    }
-    let end = sign + digits;
-    let saturated = if t.starts_with('-') {
-        i32::MIN
-    } else {
-        i32::MAX
-    };
-    (t[..end].parse().unwrap_or(saturated), &t[end..])
 }
 
 /// Reads a leading decimal number the way C `strtod` does, or 0.
@@ -624,6 +607,11 @@ mod tests {
     fn size_options_read_a_leading_integer() {
         let o = options("width = 800px\nheight = abc\n");
         assert_eq!((o.width, o.height), (800, 0));
+    }
+
+    #[test]
+    fn negative_size_reads_as_zero() {
+        assert_eq!(options("width = -5\n").width, 0);
     }
 
     #[test]

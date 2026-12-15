@@ -10,6 +10,8 @@ use std::time::SystemTime;
 use calloop::channel::Channel;
 use thiserror::Error;
 
+use crate::types::leading_int;
+
 /// One image source in the playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
@@ -114,27 +116,6 @@ pub fn spawn_path_reader<R: Read + Send + 'static>(reader: R) -> Channel<PathBuf
         }
     });
     channel
-}
-
-/// Parses an optionally signed decimal prefix the way C `strtol` does,
-/// ignoring trailing text.
-fn leading_integer(s: &str) -> Option<i64> {
-    let s = s.trim_start();
-    let (sign, rest) = match s.as_bytes().first() {
-        Some(b'-') => (-1, &s[1..]),
-        Some(b'+') => (1, &s[1..]),
-        _ => (1, s),
-    };
-    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-    if digits == 0 {
-        return None;
-    }
-    Some(
-        rest[..digits]
-            .parse::<i64>()
-            .unwrap_or(i64::MAX)
-            .saturating_mul(sign),
-    )
 }
 
 /// The ordered list of entries and which one is shown.
@@ -347,7 +328,7 @@ impl Playlist {
             self.select(index as i64);
             return StartOutcome::Selected;
         }
-        match (leading_integer(spec), arrival) {
+        match (leading_int(spec).map(|(n, _)| n), arrival) {
             (Some(n), _) if n < 1 => StartOutcome::Invalid,
             (Some(_), Arrival::Complete) if self.entries.is_empty() => StartOutcome::Invalid,
             (Some(n), Arrival::Streaming) if n > self.entries.len() as i64 => StartOutcome::Pending,

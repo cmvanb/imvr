@@ -82,9 +82,8 @@ options read their values by the same rules.
 
 - Booleans: `1`, `yes`, `true`, and `on` are true. Any other text is
   false, including `TRUE`.
-- Integers: imvr reads a leading integer, as C `strtol` does. `800px`
-  reads as 800. Text without a leading integer reads as 0. A value too
-  large for 32 bits saturates.
+- Integers: imvr reads a leading integer. `800px` reads as 800. Text
+  without a leading integer reads as 0.
 - `slideshow_duration` reads a leading decimal number. `2.5s` reads as 2.5.
   Text without a number reads as 0. A duration of 0 disables the
   slideshow.
