@@ -287,7 +287,9 @@ impl Options {
                 };
             }
             "background" => self.background = value.parse().map_err(invalid)?,
-            "slideshow_duration" => self.slideshow_duration = leading_float(value),
+            "slideshow_duration" => {
+                self.slideshow_duration = parse_duration(value).map_err(invalid)?;
+            }
             "overlay_text_color" => self.overlay_text_color = value.parse().map_err(invalid)?,
             "overlay_text_alpha" => {
                 self.overlay_text_alpha = parse_alpha(value).map_err(invalid)?
@@ -308,22 +310,19 @@ impl Options {
     }
 }
 
-/// Reads the longest leading finite decimal number, or 0 when there is none.
-fn leading_float(s: &str) -> f64 {
-    let t = s.trim_start_matches(is_c_space);
-    (1..=t.len())
-        .rev()
-        .filter(|&end| t.is_char_boundary(end))
-        .find_map(|end| t[..end].parse().ok().filter(|n: &f64| n.is_finite()))
-        .unwrap_or(0.0)
-}
-
 fn parse_bool(s: &str) -> Result<bool, ParseError> {
     match s {
         "1" | "yes" | "true" | "on" => Ok(true),
         "0" | "no" | "false" | "off" => Ok(false),
         _ => Err(ParseError::new("boolean", s)),
     }
+}
+
+fn parse_duration(s: &str) -> Result<f64, ParseError> {
+    s.parse()
+        .ok()
+        .filter(|n: &f64| n.is_finite() && *n >= 0.0)
+        .ok_or_else(|| ParseError::new("duration", s))
 }
 
 fn is_c_space(c: char) -> bool {
@@ -588,18 +587,16 @@ mod tests {
     }
 
     #[test]
-    fn slideshow_duration_reads_a_leading_decimal() {
-        let o = options("slideshow_duration = 2.5s\n");
+    fn slideshow_duration_reads_a_decimal() {
+        let o = options("slideshow_duration = 2.5\n");
         assert_eq!(o.slideshow_duration, 2.5);
     }
 
     #[test]
-    fn slideshow_duration_without_finite_number_is_zero() {
-        for value in ["fast", "inf", "nan"] {
-            let o = options(&format!(
-                "slideshow_duration = 3\nslideshow_duration = {value}\n"
-            ));
-            assert_eq!(o.slideshow_duration, 0.0, "{value}");
+    fn junk_or_negative_slideshow_duration_is_invalid() {
+        for value in ["2s", "fast", "inf", "nan", "-1", ""] {
+            let line = format!("slideshow_duration = {value}");
+            assert!(is_invalid(&line), "{value}");
         }
     }
 

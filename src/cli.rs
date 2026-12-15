@@ -196,8 +196,8 @@ mod tests {
 
     #[test]
     fn values_read_as_in_the_config_file() {
-        let o = applied(&["-t", "2.5s", "-W", "800px"]).unwrap();
-        assert_eq!((o.slideshow_duration, o.width), (2.5, 800));
+        let o = applied(&["-W", "800px"]).unwrap();
+        assert_eq!(o.width, 800);
     }
 
     #[test]
@@ -212,10 +212,15 @@ mod tests {
 
     #[test]
     fn invalid_value_is_an_error_naming_the_flag() {
-        assert!(matches!(
-            applied(&["-s", "fit"]),
-            Err(CliError::InvalidValue { flag: 's', .. })
-        ));
+        for (flag, value) in [('s', "fit"), ('t', "2.5s")] {
+            assert!(
+                matches!(
+                    applied(&[&format!("-{flag}"), value]),
+                    Err(CliError::InvalidValue { flag: f, .. }) if f == flag
+                ),
+                "-{flag} {value}"
+            );
+        }
     }
 
     #[test]

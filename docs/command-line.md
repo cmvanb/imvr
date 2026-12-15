@@ -20,9 +20,8 @@ imvr [-fdrxlhv] [-b background] [-c command] [-i app-id] [-n path|index]
 - A long option such as `--help` is an unknown argument.
 - An option overrides the matching `[options]` setting from the config
   file. An absent flag leaves the config value in place.
-- An option value reads by the same rules as the config option it
-  overrides. See [Value rules](config.md#value-rules). For example,
-  `-t 2.5s` equals `slideshow_duration = 2.5s`.
+- An option value follows the [value rules](config.md#value-rules) of the
+  config option it overrides. For example, `-t 2.5s` is an invalid value.
 
 ## Options
 

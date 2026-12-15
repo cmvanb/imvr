@@ -65,7 +65,7 @@ An entry before the first section, or in any other section, is an error.
 | `overlay_text_color` | six hex digits, with an optional `#` | `ffffff` |
 | `recursive` | boolean | `false` |
 | `scaling_mode` | `none`, `shrink`, `full`, or `crop` | `full` |
-| `slideshow_duration` | seconds, decimals allowed | `0` |
+| `slideshow_duration` | seconds | `0` |
 | `suppress_default_binds` | boolean | `false` |
 | `title_text` | template | see [Templates](#templates) |
 | `upscaling_method` | `linear` or `nearest_neighbour` | `linear` |
@@ -80,9 +80,8 @@ options read their values by the same rules.
   and `off` are false. Case matters. Any other text is an invalid value.
 - Integers: imvr reads a leading integer. `800px` reads as 800. Text
   without a leading integer reads as 0.
-- `slideshow_duration` reads a leading decimal number. `2.5s` reads as 2.5.
-  Text without a number reads as 0. A duration of 0 disables the
-  slideshow.
+- `slideshow_duration` takes a number of seconds, 0 or more. Decimals are
+  allowed. A duration of 0 disables the slideshow.
 - `initial_pan` reads two integers. 0 shows the left or top edge of an
   image larger than the window, 100 the right or bottom edge. With one
   integer, the vertical factor is 0.
