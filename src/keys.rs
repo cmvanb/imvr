@@ -13,11 +13,11 @@ pub enum KeyParseError {
     #[error("no keys given")]
     Empty,
     /// A `<` has no closing `>`.
-    #[error("unclosed '<' in keys: '{0}'")]
-    Unclosed(String),
+    #[error("unclosed '<'")]
+    Unclosed,
     /// A `<>` block names no key.
-    #[error("empty '<>' in keys: '{0}'")]
-    EmptyName(String),
+    #[error("empty '<>'")]
+    EmptyName,
     /// Keys start with the legacy `<Shift+n>` form, which is ignored with a
     /// warning. The current form is `<Shift+N>`.
     #[error("'{0}' is the legacy bind syntax; <Shift+n> would now be <Shift+N>")]
@@ -98,12 +98,10 @@ impl FromStr for KeySequence {
         let mut rest = s;
         while let Some(c) = rest.chars().next() {
             if c == '<' {
-                let end = rest
-                    .find('>')
-                    .ok_or_else(|| KeyParseError::Unclosed(s.to_owned()))?;
+                let end = rest.find('>').ok_or(KeyParseError::Unclosed)?;
                 let name = &rest[1..end];
                 if name.is_empty() {
-                    return Err(KeyParseError::EmptyName(s.to_owned()));
+                    return Err(KeyParseError::EmptyName);
                 }
                 keys.push(name.to_owned());
                 rest = &rest[end + 1..];
@@ -384,6 +382,15 @@ mod tests {
     }
 
     #[test]
+    fn invalid_keys_are_an_error_naming_them() {
+        let err = Binds::default().bind("a<b", "next").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid key combination 'a<b': unclosed '<'"
+        );
+    }
+
+    #[test]
     fn second_escape_in_a_row_aborts_instead_of_matching() {
         let mut b = binds(&[("<Escape>", "quit")]);
         let first = press(&mut b, "Escape");
@@ -468,16 +475,13 @@ mod tests {
     fn key_sequence_rejects_unclosed_bracket() {
         assert_eq!(
             "a<Shift+G".parse::<KeySequence>(),
-            Err(KeyParseError::Unclosed("a<Shift+G".to_owned()))
+            Err(KeyParseError::Unclosed)
         );
     }
 
     #[test]
     fn key_sequence_rejects_empty_bracket() {
-        assert_eq!(
-            "<>".parse::<KeySequence>(),
-            Err(KeyParseError::EmptyName("<>".to_owned()))
-        );
+        assert_eq!("<>".parse::<KeySequence>(), Err(KeyParseError::EmptyName));
     }
 
     #[test]

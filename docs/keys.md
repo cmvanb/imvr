@@ -46,9 +46,11 @@ These forms are errors:
 | Form | Error |
 | --- | --- |
 | empty | `no keys given` |
-| `<` without `>` | `unclosed '<' in keys: '<keys>'` |
-| `<>` | `empty '<>' in keys: '<keys>'` |
+| `<` without `>` | `unclosed '<'` |
+| `<>` | `empty '<>'` |
 | keys that start with `<Shift+` and a lowercase letter, as `<Shift+n>` | `'<keys>' is the legacy bind syntax; <Shift+n> would now be <Shift+N>`. imvr warns and skips the bind. |
+
+imvr prints each error as `invalid key combination '<keys>': <error>`.
 
 ## Matching
 
