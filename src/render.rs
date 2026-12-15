@@ -710,7 +710,7 @@ pub fn draw_vector(
     if background == Background::Checks {
         canvas.rows_mut().for_each(|(y, row)| {
             for (x, px) in row.chunks_exact_mut(4).enumerate() {
-                let local = placement.local(x as f64, y as f64);
+                let local = placement.local(x as f64 + 0.5, y as f64 + 0.5);
                 if placement.covers(local) {
                     px.copy_from_slice(&checker(local.0, local.1));
                 }
@@ -918,6 +918,31 @@ mod tests {
                 },
             "{p:?}"
         );
+    }
+
+    #[test]
+    fn vector_checks_match_raster_checks_when_flipped() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>"#;
+        let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).unwrap();
+        let clear = Bitmap::new(16, 16, vec![0; 16 * 16 * 4]).unwrap();
+        let window = Size::new(20, 16);
+        let flip = |v: &mut Viewport| v.flip(Flip::Horizontal);
+        let raster = render(
+            window,
+            &Texture::new(&clear),
+            flip,
+            Background::Checks,
+            Upscaling::Linear,
+        );
+
+        let mut view = Viewport::new(window);
+        view.scale_to_actual(Size::new(16, 16));
+        flip(&mut view);
+        let mut buf = vec![0u8; 20 * 16 * 4];
+        let mut canvas = Canvas::new(&mut buf, 20, 16, 80).unwrap();
+        draw_vector(&mut canvas, &view, &tree, Background::Checks);
+
+        assert_eq!(pixels(&canvas), raster);
     }
 
     /// The frame's rows of pixels.
