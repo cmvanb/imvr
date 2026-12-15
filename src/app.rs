@@ -19,7 +19,7 @@ use crate::keys::{self, Binds};
 use crate::playlist::{Arrival, Entry, Playlist, Recursion, StartOutcome};
 use crate::render::{self, Canvas, Texture};
 use crate::repeat::{KeyRepeat, RepeatRate};
-use crate::text::{self, Font, FontSpec, Overlay, OverlayPosition};
+use crate::text::{self, Font, Overlay, OverlayPosition};
 use crate::viewport::{Size, Viewport, ZoomAnchor};
 use crate::window::{KeyPress, Window, WindowApp, WindowEvent, WindowOptions};
 
@@ -302,12 +302,9 @@ impl App {
         viewport.set_pan_factor(options.initial_pan.x, options.initial_pan.y);
         let title = template(&options.title_text, expand::DEFAULT_TITLE_TEXT);
         let overlay_text = template(&options.overlay_text, expand::DEFAULT_OVERLAY_TEXT);
-        let font = Font::load(&FontSpec {
-            family: options.overlay_font.name.clone(),
-            size: u32::try_from(options.overlay_font.size).unwrap_or(0),
-        })
-        .map_err(|e| log(&e.to_string()))
-        .ok();
+        let font = Font::load(&options.overlay_font)
+            .map_err(|e| log(&e.to_string()))
+            .ok();
         Self {
             window,
             handle,

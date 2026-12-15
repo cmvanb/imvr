@@ -23,6 +23,15 @@ pub struct FontSpec {
     pub size: u32,
 }
 
+impl Default for FontSpec {
+    fn default() -> Self {
+        Self {
+            family: "Monospace".to_owned(),
+            size: DEFAULT_SIZE,
+        }
+    }
+}
+
 impl FromStr for FontSpec {
     type Err = ParseError;
 
@@ -387,7 +396,7 @@ mod tests {
     fn load(family: &str) -> Font {
         Font::load(&FontSpec {
             family: family.into(),
-            size: 24,
+            ..FontSpec::default()
         })
         .unwrap()
     }

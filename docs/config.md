@@ -90,8 +90,8 @@ options read their values by the same rules.
 - `initial_pan` reads two integers. 0 shows the left or top edge of an
   image larger than the window, 100 the right or bottom edge. With one
   integer, the vertical factor is 0.
-- `overlay_font` splits on the first `:`. Without `:`, the size is 24.
-  imvr resolves the family with `fc-match`. Without `fc-match`, imvr scans
+- `overlay_font` splits on the first `:`. Without `:`, the size is 24. A
+  size that is not a whole number is an invalid value. imvr resolves the family with `fc-match`. Without `fc-match`, imvr scans
   the installed fonts. If no font loads, imvr draws neither the overlay
   nor the console.
 - `width` and `height` are the size imvr asks for. A tiling compositor can

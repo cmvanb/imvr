@@ -6,6 +6,7 @@ use std::{fs, io};
 
 use thiserror::Error;
 
+use crate::text::FontSpec;
 use crate::types::{Background, ParseError, Rgb, ScalingMode, Upscaling, leading_int, parse_alpha};
 
 /// Where the view centres an image when it is shown, as fractions of the
@@ -16,15 +17,6 @@ pub struct PanFactor {
     pub x: f64,
     /// Vertical position, 0.0 at the top edge.
     pub y: f64,
-}
-
-/// The overlay typeface and its size in points.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Font {
-    /// Typeface name, such as `Monospace`.
-    pub name: String,
-    /// Size in points.
-    pub size: i32,
 }
 
 /// Every `[options]` setting, holding defaults until set.
@@ -65,7 +57,7 @@ pub struct Options {
     /// Draw the overlay at the bottom of the window instead of the top.
     pub overlay_position_bottom: bool,
     /// Overlay typeface and size.
-    pub overlay_font: Font,
+    pub overlay_font: FontSpec,
     /// Overlay text template, shell expanded before display.
     pub overlay_text: String,
     /// Window title template, shell expanded before display.
@@ -101,10 +93,7 @@ impl Default for Options {
             overlay_background_color: Rgb::default(),
             overlay_background_alpha: 195,
             overlay_position_bottom: false,
-            overlay_font: Font {
-                name: "Monospace".to_owned(),
-                size: 24,
-            },
+            overlay_font: FontSpec::default(),
             overlay_text: STATUS.to_owned(),
             title_text: format!("imvr - {STATUS}"),
             suppress_default_binds: false,
@@ -333,18 +322,7 @@ impl Options {
                 self.overlay_background_alpha = parse_alpha(value).map_err(invalid)?;
             }
             "overlay_position_bottom" => self.overlay_position_bottom = parse_bool(value),
-            "overlay_font" => {
-                self.overlay_font = match value.split_once(':') {
-                    Some((name, size)) => Font {
-                        name: name.to_owned(),
-                        size: int(size).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
-                    },
-                    None => Font {
-                        name: value.to_owned(),
-                        size: 24,
-                    },
-                };
-            }
+            "overlay_font" => self.overlay_font = value.parse().map_err(invalid)?,
             "overlay_text" => self.overlay_text = value.to_owned(),
             "title_text" => self.title_text = value.to_owned(),
             _ => return Err(Problem::UnknownOption(name.to_owned())),
@@ -610,27 +588,28 @@ mod tests {
     }
 
     #[test]
-    fn overlay_font_splits_name_and_size() {
+    fn overlay_font_reads_family_and_size() {
         let o = options("overlay_font = DejaVu Sans Mono:14\n");
         assert_eq!(
             o.overlay_font,
-            Font {
-                name: "DejaVu Sans Mono".to_owned(),
+            FontSpec {
+                family: "DejaVu Sans Mono".to_owned(),
                 size: 14
             }
         );
     }
 
     #[test]
-    fn overlay_font_without_size_uses_24() {
-        let o = options("overlay_font = Mono:10\noverlay_font = Sans\n");
-        assert_eq!(
-            o.overlay_font,
-            Font {
-                name: "Sans".to_owned(),
-                size: 24
-            }
-        );
+    fn overlay_font_with_bad_size_is_an_error() {
+        let config = Config::parse("[options]\noverlay_font = Mono:big\n");
+        assert!(matches!(
+            config.diagnostics[..],
+            [Diagnostic {
+                problem: Problem::InvalidValue { .. },
+                ..
+            }]
+        ));
+        assert_eq!(config.options.overlay_font, FontSpec::default());
     }
 
     #[test]
