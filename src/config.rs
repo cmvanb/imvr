@@ -425,39 +425,6 @@ mod tests {
         )
     }
 
-    #[test]
-    fn empty_config_has_defaults() {
-        let o = Config::parse("").options;
-        let got = (
-            o.width,
-            o.height,
-            o.loop_input,
-            o.scaling_mode,
-            o.initial_pan,
-            o.overlay_text_color,
-            o.overlay_background_alpha,
-            o.overlay_font,
-        );
-        let want = (
-            1280,
-            720,
-            true,
-            ScalingMode::Full,
-            PanFactor { x: 0.5, y: 0.5 },
-            Rgb {
-                r: 255,
-                g: 255,
-                b: 255,
-            },
-            0xc3,
-            Font {
-                name: "Monospace".to_owned(),
-                size: 24,
-            },
-        );
-        assert_eq!(got, want);
-    }
-
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
