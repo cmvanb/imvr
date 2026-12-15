@@ -47,8 +47,6 @@ const BTN_LEFT: u32 = 0x110;
 pub struct WindowOptions {
     /// The Wayland app id compositors match window rules against.
     pub app_id: String,
-    /// The initial window title.
-    pub title: String,
     /// The initial width in surface pixels, used unless the compositor picks one.
     pub width: u32,
     /// The initial height in surface pixels, used unless the compositor picks one.
@@ -187,7 +185,6 @@ impl Window {
         };
         let window = xdg_shell.create_window(surface, WindowDecorations::RequestServer, &qh);
         window.set_app_id(options.app_id.as_str());
-        window.set_title(options.title.as_str());
         if options.fullscreen {
             window.set_fullscreen(None);
         }
