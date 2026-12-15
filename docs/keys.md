@@ -1,11 +1,8 @@
 # Keys and default binds
 
-This page mirrors `src/keys.rs` and the key handling in `App::on_key` in
-`src/app.rs`.
-
 ## Key names
 
-`describe_key` names each key press:
+imvr names each key press like this:
 
 1. The modifier prefixes, in this order: `Ctrl+`, `Meta+`, `Shift+`.
    `Meta` is the Alt key.
@@ -102,8 +99,7 @@ until imvr exits.
 
 A held key repeats at the delay and rate the compositor sends, if the
 keymap marks the key as repeating. Release and loss of keyboard focus stop
-the repeat. A rate of 0 disables repeat. `src/repeat.rs` holds the repeat
-state.
+the repeat. A rate of 0 disables repeat.
 
 ## Default binds
 

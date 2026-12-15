@@ -1,7 +1,5 @@
 # Command line
 
-This page describes the `imvr` command line as `src/cli.rs` and
-`src/main.rs` parse it.
 For `imvr-msg`, see [IPC protocol and imvr-msg](ipc.md).
 
 ## Synopsis

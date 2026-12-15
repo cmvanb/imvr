@@ -1,11 +1,8 @@
 # Config file
 
-This page describes the config file as `src/config.rs` reads it.
-
 ## Where imvr looks for the config file
 
-imvr uses the first readable path in this list, from
-`find_config_path`:
+imvr uses the first readable path in this list:
 
 1. `$imvr_config`
 2. `$XDG_CONFIG_HOME/imvr/config`

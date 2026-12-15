@@ -1,7 +1,7 @@
 # IPC protocol and imvr-msg
 
 Each running imvr accepts commands from other processes over a Unix
-socket. This page mirrors `src/ipc.rs` and `src/bin/imvr-msg.rs`.
+socket.
 
 ## Socket
 
