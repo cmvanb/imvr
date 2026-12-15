@@ -920,10 +920,10 @@ mod tests {
         );
     }
 
-    fn pixels(canvas: &Canvas) -> Vec<Rgb> {
+    /// The frame's rows of pixels.
+    fn pixels(canvas: &Canvas) -> Vec<Vec<Rgb>> {
         (0..canvas.height())
-            .flat_map(|y| (0..canvas.width()).map(move |x| (x, y)))
-            .map(|(x, y)| canvas.pixel(x, y))
+            .map(|y| (0..canvas.width()).map(|x| canvas.pixel(x, y)).collect())
             .collect()
     }
 
@@ -939,7 +939,7 @@ mod tests {
             Background::Solid(GREY),
             Upscaling::Linear,
         );
-        assert_eq!(pixels(&canvas), vec![GREY; 16]);
+        assert_eq!(pixels(&canvas).concat(), vec![GREY; 16]);
     }
 
     #[test]
@@ -954,7 +954,7 @@ mod tests {
             Background::Checks,
             Upscaling::Linear,
         );
-        assert_eq!(pixels(&canvas), vec![Rgb::default(); 16]);
+        assert_eq!(pixels(&canvas).concat(), vec![Rgb::default(); 16]);
     }
 
     const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
@@ -974,20 +974,14 @@ mod tests {
     /// Draws a 2x2 image of red, green / blue, white at actual size,
     /// centered in a 4x4 frame, after `adjust` changes the view.
     fn draw_quad(adjust: impl Fn(&mut Viewport)) -> Vec<Rgb> {
-        let texture = Texture::new(&bitmap(2, &[RED, GREEN, BLUE, WHITE]));
-        let mut view = Viewport::new(Size::new(4, 4));
-        view.scale_to_actual(texture.size());
-        adjust(&mut view);
-        let mut buf = vec![0u8; 4 * 4 * 4];
-        let mut canvas = Canvas::new(&mut buf, 4, 4, 16).unwrap();
-        draw(
-            &mut canvas,
-            &view,
-            Some(&texture),
+        render(
+            Size::new(4, 4),
+            &Texture::new(&bitmap(2, &[RED, GREEN, BLUE, WHITE])),
+            adjust,
             Background::Solid(GREY),
             Upscaling::NearestNeighbour,
-        );
-        pixels(&canvas)
+        )
+        .concat()
     }
 
     #[test]
@@ -1032,13 +1026,15 @@ mod tests {
         assert_eq!(inner(&frame), [BLUE, RED, WHITE, GREEN]);
     }
 
+    /// Draws `texture` at actual size, centered in `window`, after `adjust`
+    /// changes the view, and returns the frame's rows.
     fn render(
         window: Size,
         texture: &Texture,
         adjust: impl Fn(&mut Viewport),
         background: Background,
         upscaling: Upscaling,
-    ) -> (Vec<u8>, usize) {
+    ) -> Vec<Vec<Rgb>> {
         let mut view = Viewport::new(window);
         view.scale_to_actual(texture.size());
         adjust(&mut view);
@@ -1046,16 +1042,7 @@ mod tests {
         let mut buf = vec![0u8; stride * window.height as usize];
         let mut canvas = Canvas::new(&mut buf, window.width, window.height, stride).unwrap();
         draw(&mut canvas, &view, Some(texture), background, upscaling);
-        (buf, stride)
-    }
-
-    fn at((buf, stride): &(Vec<u8>, usize), x: usize, y: usize) -> Rgb {
-        let i = y * stride + x * 4;
-        Rgb {
-            r: buf[i + 2],
-            g: buf[i + 1],
-            b: buf[i],
-        }
+        pixels(&canvas)
     }
 
     #[test]
@@ -1069,7 +1056,7 @@ mod tests {
             Upscaling::Linear,
         );
         let probes = [(10, 10), (10, 3), (3, 10), (16, 10), (5, 5), (15, 15)];
-        let seen = probes.map(|(x, y)| at(&frame, x, y));
+        let seen = probes.map(|(x, y)| frame[y][x]);
         assert_eq!(seen, [RED, RED, RED, RED, GREY, GREY]);
     }
 
@@ -1094,7 +1081,7 @@ mod tests {
             b: 0x80,
         };
         let probes = [(1, 0), (2, 0), (9, 7), (10, 0), (2, 8), (17, 15), (18, 0)];
-        let seen = probes.map(|(x, y)| at(&frame, x, y));
+        let seen = probes.map(|(x, y)| frame[y][x]);
         let black = Rgb::default();
         assert_eq!(seen, [black, light, light, dark, dark, light, black]);
     }
@@ -1113,7 +1100,7 @@ mod tests {
             Background::Solid(GREY),
             Upscaling::Linear,
         );
-        let p = at(&frame, 0, 0);
+        let p = frame[0][0];
         assert!(close(p.r, 132) && close(p.g, 4) && close(p.b, 4), "{p:?}");
     }
 
@@ -1126,7 +1113,7 @@ mod tests {
             Background::Solid(GREY),
             upscaling,
         );
-        [0, 1, 2, 3].map(|x| at(&frame, x, 0).r)
+        [0, 1, 2, 3].map(|x| frame[0][x].r)
     }
 
     #[test]
@@ -1161,7 +1148,7 @@ mod tests {
             Background::Solid(GREY),
             upscaling,
         );
-        (0..16 * 16).map(|i| at(&frame, i % 16, i / 16).r).collect()
+        frame.concat().iter().map(|p| p.r).collect()
     }
 
     #[test]
@@ -1186,7 +1173,7 @@ mod tests {
             Background::Solid(GREY),
             Upscaling::Linear,
         );
-        assert_eq!(at(&frame, 1, 1), GREY);
+        assert_eq!(frame[1][1], GREY);
     }
 
     #[test]
@@ -1199,7 +1186,7 @@ mod tests {
             Background::Solid(GREY),
             Upscaling::Linear,
         );
-        let seen = [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(x, y)| at(&frame, x, y));
+        let seen = [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(x, y)| frame[y][x]);
         assert_eq!(seen, [GREEN, WHITE, RED, BLUE]);
     }
 
@@ -1227,7 +1214,7 @@ mod tests {
             Background::Solid(GREY),
             Upscaling::NearestNeighbour,
         );
-        let seen = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| at(&frame, x, y));
+        let seen = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| frame[y][x]);
         assert_eq!(seen, [GREEN, BLUE, GREEN, BLUE]);
     }
 }
