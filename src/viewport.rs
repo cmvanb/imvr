@@ -88,8 +88,8 @@ impl Viewport {
         match mode {
             ScalingMode::None => self.scale_to_actual(image),
             ScalingMode::Shrink if fits => self.scale_to_actual(image),
-            ScalingMode::Crop => self.crop_to_window(image),
-            ScalingMode::Shrink | ScalingMode::Full => self.scale_to_window(image),
+            ScalingMode::Crop => self.fit(image, f64::max),
+            ScalingMode::Shrink | ScalingMode::Full => self.fit(image, f64::min),
         }
     }
 
@@ -99,15 +99,14 @@ impl Viewport {
         self.center(image);
     }
 
-    /// Scales the image to fill the window, cropping the overflow, and
-    /// centers it.
-    pub fn crop_to_window(&mut self, image: Size) {
-        let (width_ratio, height_ratio) = self.fit_ratios(image);
-        self.scale = if self.window_is_wider(image) {
-            width_ratio
-        } else {
-            height_ratio
-        };
+    /// Scales the image by `pick` of the window-to-image width and height
+    /// ratios and centers it: `min` fits it inside the window, `max` fills
+    /// the window.
+    fn fit(&mut self, image: Size, pick: fn(f64, f64) -> f64) {
+        self.scale = pick(
+            self.window.width as f64 / image.width as f64,
+            self.window.height as f64 / image.height as f64,
+        );
         self.center(image);
         self.locked = false;
     }
@@ -249,31 +248,6 @@ impl Viewport {
         self.y = center_axis(y as i32, self.pan_factor.1);
         self.locked = true;
     }
-
-    /// Scales the image to fit inside the window and centers it.
-    pub fn scale_to_window(&mut self, image: Size) {
-        let (width_ratio, height_ratio) = self.fit_ratios(image);
-        self.scale = if self.window_is_wider(image) {
-            height_ratio
-        } else {
-            width_ratio
-        };
-        self.center(image);
-        self.locked = false;
-    }
-
-    fn window_is_wider(&self, image: Size) -> bool {
-        let window_aspect = self.window.width as f64 / self.window.height as f64;
-        let image_aspect = image.width as f64 / image.height as f64;
-        window_aspect > image_aspect
-    }
-
-    fn fit_ratios(&self, image: Size) -> (f64, f64) {
-        (
-            self.window.width as f64 / image.width as f64,
-            self.window.height as f64 / image.height as f64,
-        )
-    }
 }
 
 /// Positions one axis given the free space, `window - scaled image`: an image
@@ -292,13 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn scale_to_window_fits_wide_image_and_centers_it() {
-        let mut v = view(400, 400);
-        v.scale_to_window(Size::new(200, 100));
-        assert_eq!((v.scale(), v.offset()), (2.0, (0, 100)));
-    }
-
-    #[test]
     fn center_applies_pan_factor_only_on_overflowing_axis() {
         let mut v = view(400, 400);
         v.set_pan_factor(0.0, 1.0);
@@ -312,13 +279,6 @@ mod tests {
         v.set_pan_factor(0.25, 1.0);
         v.center(Size::new(800, 600));
         assert_eq!(v.offset(), (-100, -200));
-    }
-
-    #[test]
-    fn crop_to_window_fills_window_and_centers_overflow() {
-        let mut v = view(400, 400);
-        v.crop_to_window(Size::new(200, 100));
-        assert_eq!((v.scale(), v.offset()), (4.0, (-200, 0)));
     }
 
     #[test]
@@ -467,7 +427,7 @@ mod tests {
     fn resize_refits_image_scaled_to_window() {
         let image = Size::new(200, 100);
         let mut v = view(400, 400);
-        v.scale_to_window(image);
+        v.rescale(image, ScalingMode::Full);
         v.resize(Size::new(600, 400), Some(image), ScalingMode::Full);
         assert_eq!((v.scale(), v.offset()), (3.0, (0, 50)));
     }
@@ -476,7 +436,7 @@ mod tests {
     fn resize_keeps_view_after_user_pans() {
         let image = Size::new(200, 100);
         let mut v = view(400, 400);
-        v.scale_to_window(image);
+        v.rescale(image, ScalingMode::Full);
         v.pan(10, 0, image);
         v.resize(Size::new(600, 400), Some(image), ScalingMode::Full);
         assert_eq!((v.scale(), v.offset()), (2.0, (10, 100)));
@@ -497,7 +457,7 @@ mod tests {
         let mut v = view(400, 400);
         v.pan(1, 0, image);
         v.resize(Size::new(100, 100), None, ScalingMode::Full);
-        v.scale_to_window(image);
+        v.rescale(image, ScalingMode::Full);
         assert_eq!(v.scale(), 0.5);
     }
 }
