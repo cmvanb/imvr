@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use crate::cli::Invocation;
-use crate::config::{Config, Severity};
+use crate::config::{Config, Diagnostic};
 use crate::keys::{BindError, Binds, KeyParseError};
 use crate::playlist::{Playlist, Recursion, StdinRole};
 
@@ -66,11 +66,7 @@ fn run() -> anyhow::Result<ExitCode> {
             for diagnostic in &config.diagnostics {
                 eprintln!("imvr: {}: {diagnostic}", path.display());
             }
-            if config
-                .diagnostics
-                .iter()
-                .any(|d| d.severity() == Severity::Error)
-            {
+            if config.diagnostics.iter().any(Diagnostic::is_error) {
                 return Ok(ExitCode::FAILURE);
             }
             config

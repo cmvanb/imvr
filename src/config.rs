@@ -101,15 +101,6 @@ impl Default for Options {
     }
 }
 
-/// How the viewer reacts to a config [`Problem`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    /// Logged; the viewer starts normally.
-    Warning,
-    /// Logged; the viewer finishes reading the file, then refuses to start.
-    Error,
-}
-
 /// Something wrong in a config file.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Problem {
@@ -153,12 +144,10 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    /// Whether the viewer still starts with this problem in its config.
-    pub fn severity(&self) -> Severity {
-        match self.problem {
-            Problem::UnknownOption(_) => Severity::Warning,
-            _ => Severity::Error,
-        }
+    /// Whether this problem stops the viewer from starting. Every problem
+    /// except an unknown option is an error.
+    pub fn is_error(&self) -> bool {
+        !matches!(self.problem, Problem::UnknownOption(_))
     }
 }
 
@@ -622,12 +611,7 @@ mod tests {
                 problem: Problem::UnknownOption("recursively".to_owned()),
             }]
         );
-    }
-
-    #[test]
-    fn unknown_option_has_warning_severity() {
-        let config = Config::parse("[options]\nfoo = 1\n");
-        assert_eq!(config.diagnostics[0].severity(), Severity::Warning);
+        assert!(!config.diagnostics[0].is_error());
     }
 
     #[test]
@@ -641,15 +625,10 @@ mod tests {
             },
         };
         assert_eq!(
-            (config.options.scaling_mode, config.diagnostics),
+            (config.options.scaling_mode, config.diagnostics.clone()),
             (ScalingMode::Shrink, vec![Diagnostic { line: 4, problem }])
         );
-    }
-
-    #[test]
-    fn invalid_value_has_error_severity() {
-        let config = Config::parse("[options]\nbackground = red\n");
-        assert_eq!(config.diagnostics[0].severity(), Severity::Error);
+        assert!(config.diagnostics[0].is_error());
     }
 
     #[test]
