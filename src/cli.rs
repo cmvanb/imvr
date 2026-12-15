@@ -252,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn start_app_id_and_title_are_kept() {
+    fn start_and_app_id_are_kept() {
         let cli = run(&["-n", "3", "-i", "viewer"]);
         assert_eq!(
             (cli.start.as_deref(), cli.app_id.as_deref()),
