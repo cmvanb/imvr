@@ -63,12 +63,10 @@ impl<'a> Canvas<'a> {
         })
     }
 
-    /// Width in pixels.
     pub fn width(&self) -> u32 {
         self.width
     }
 
-    /// Height in pixels.
     pub fn height(&self) -> u32 {
         self.height
     }
@@ -244,9 +242,9 @@ impl Texture {
 /// Maps window pixels back into the image: where the scaled, rotated, and
 /// mirrored image rectangle covers them, and which texel they show.
 ///
-/// The quad spans `floor(size * scale)` pixels
-/// from the offset and turns about the integer-truncated center of the
-/// scaled image, rotating clockwise first and mirroring second.
+/// The quad spans `floor(size * scale)` pixels from the offset and turns
+/// about the integer-truncated center of the scaled image, rotating
+/// clockwise first and mirroring second.
 struct Placement {
     quad_width: f64,
     quad_height: f64,
