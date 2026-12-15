@@ -778,14 +778,14 @@ mod tests {
     }
 
     #[test]
-    fn user_config_parses_without_diagnostics() {
-        let config = Config::parse(include_str!("../tests/fixtures/user_config"));
+    fn fixture_config_parses_without_diagnostics() {
+        let config = Config::parse(include_str!("../tests/fixtures/config"));
         assert_eq!(config.diagnostics, []);
     }
 
     #[test]
     fn user_config_binds_load_into_an_empty_table() {
-        let config = Config::parse(include_str!("../tests/fixtures/user_config"));
+        let config = Config::parse(include_str!("../tests/fixtures/config"));
         let mut binds = crate::keys::Binds::default();
         for (keys, commands) in &config.binds {
             binds.bind(keys, commands).unwrap();
