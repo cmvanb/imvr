@@ -65,11 +65,7 @@ imvr-msg "$imvr_pid" open "'my photo.png'"
 | Fewer than two arguments | `Usage: <program> <pid> <command>` | 0 |
 | `pid` is not a number | `Invalid pid: <pid>: <reason>` | 1 |
 | No socket for `pid` | `Failed to connect: <reason>` | 1 |
-| Command longer than 4094 bytes | `Command cannot be longer than 4094 bytes` | 1 |
 | Write to the socket fails | `Failed to write: <reason>` | 1 |
-
-The 4094-byte limit leaves room in a 4096-byte buffer for the newline and
-a terminating zero byte.
 
 `exec` commands get the viewer's process id in `$imvr_pid`. See
 [Environment variables](environment.md).

@@ -10,10 +10,6 @@ use std::{fs, thread};
 
 use calloop::channel::{self, Channel, Sender};
 
-/// The longest command in bytes that [`send`] accepts: a 4096 byte buffer
-/// less the newline and a terminating NUL.
-pub const MAX_COMMAND_LEN: usize = 4094;
-
 /// Errors from binding the IPC socket or sending a command to it.
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
@@ -29,9 +25,6 @@ pub enum IpcError {
     /// No server accepted the connection at `path`.
     #[error("Failed to connect")]
     Connect { path: PathBuf, source: io::Error },
-    /// The command exceeds [`MAX_COMMAND_LEN`] bytes.
-    #[error("Command cannot be longer than {MAX_COMMAND_LEN} bytes")]
-    CommandTooLong { len: usize },
     /// The command could not be written to the socket.
     #[error("Failed to write")]
     Write(#[source] io::Error),
@@ -143,9 +136,6 @@ fn read_commands(stream: UnixStream, sender: &Sender<String>) {
 /// Sends `command` to the server listening at `path`, terminated by a
 /// newline.
 pub fn send(path: &Path, command: &str) -> Result<(), IpcError> {
-    if command.len() > MAX_COMMAND_LEN {
-        return Err(IpcError::CommandTooLong { len: command.len() });
-    }
     let mut stream = UnixStream::connect(path).map_err(|source| IpcError::Connect {
         path: path.to_path_buf(),
         source,
@@ -325,24 +315,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let err = send(&dir.path().join("imvr-1.sock"), "next").unwrap_err();
         assert!(matches!(err, IpcError::Connect { .. }), "{err:?}");
-    }
-
-    #[test]
-    fn send_accepts_command_of_maximum_length() {
-        let (_dir, path, _server, channel) = bind_in_tempdir();
-        let command = "x".repeat(4094);
-        send(&path, &command).unwrap();
-        assert_eq!(recv(&channel), command);
-    }
-
-    #[test]
-    fn send_rejects_command_longer_than_maximum() {
-        let (_dir, path, _server, _channel) = bind_in_tempdir();
-        let err = send(&path, &"x".repeat(4095)).unwrap_err();
-        assert!(
-            matches!(err, IpcError::CommandTooLong { len: 4095 }),
-            "{err:?}"
-        );
     }
 
     #[test]
