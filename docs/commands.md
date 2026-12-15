@@ -194,8 +194,8 @@ All values are integers. To set a fractional duration, use `-t` or
 `close`, `close <index>`, or `close all`
 
 Removes the current image, the image at a 1-based index, or every image.
-An index of 0 is an error. An index past the end removes nothing. With
-more than one argument, `close` removes the current image.
+An index of 0 or more than one argument is an error. An index past the
+end removes nothing.
 Closing the current image selects the next image in the direction of the
 last move. `close` restarts the slideshow timer.
 

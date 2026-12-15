@@ -278,14 +278,18 @@ impl Command {
                 [background] => Self::Background(background.parse()?),
                 _ => return Err(CommandError::Usage("background <checks|hex-color>")),
             },
-            "close" => Self::Close(match args[..] {
-                ["all"] => Close::All,
-                [index] => match number::<usize>(index, "close [index|all]")? {
-                    0 => return Err(CommandError::Usage("close [index|all]")),
-                    index => Close::Index(index - 1),
-                },
-                _ => Close::Current,
-            }),
+            "close" => {
+                const USAGE: &str = "close [index|all]";
+                Self::Close(match args[..] {
+                    [] => Close::Current,
+                    ["all"] => Close::All,
+                    [index] => match number::<usize>(index, USAGE)? {
+                        0 => return Err(CommandError::Usage(USAGE)),
+                        index => Close::Index(index - 1),
+                    },
+                    _ => return Err(CommandError::Usage(USAGE)),
+                })
+            }
             "open" => {
                 let raw = raw_from(1);
                 let (recursive, paths) = match raw.strip_prefix("-r") {
@@ -742,8 +746,8 @@ mod tests {
     }
 
     #[test]
-    fn close_rejects_index_below_one() {
-        assert_usage_errors(&["close 0"]);
+    fn close_rejects_index_below_one_and_extra_arguments() {
+        assert_usage_errors(&["close 0", "close 1 2", "close all 1"]);
     }
 
     #[test]
