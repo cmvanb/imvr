@@ -1343,4 +1343,59 @@ mod tests {
         h.advance(Duration::from_secs(5));
         assert_eq!(h.pixel(64, 48), RED, "next_frame resumed playback");
     }
+
+    /// Forty images with `j` bound to `next`, repeating after 600 ms every
+    /// 40 ms.
+    fn repeating() -> (Fixture, Harness) {
+        let fx = Fixture::new();
+        for i in 0..40 {
+            let image = RgbaImage::from_pixel(1, 1, rgba(RED));
+            fx.save(&format!("{i:02}.png"), &image);
+        }
+        let mut s = startup(&[&fx.path]);
+        s.binds = Binds::default();
+        s.binds.bind("j", "next").unwrap();
+        let mut h = Harness::open(s);
+        h.viewer.set_repeat_rate(RepeatRate::Enabled {
+            delay: Duration::from_millis(600),
+            interval: Duration::from_millis(40),
+        });
+        (fx, h)
+    }
+
+    #[test]
+    fn held_key_repeats_at_the_compositor_rate_until_released() {
+        let (_fx, mut h) = repeating();
+        let j = key("j", "j");
+
+        h.press(&j);
+        h.advance(Duration::from_millis(1500));
+        // The press, then repeats at 600 ms, 640 ms, and so on to 1480 ms.
+        assert_eq!(h.position(), "[25/40]");
+
+        h.release(&j);
+        h.advance(Duration::from_secs(3));
+        assert_eq!(h.position(), "[25/40]");
+    }
+
+    #[test]
+    fn tapped_key_never_repeats() {
+        let (_fx, mut h) = repeating();
+
+        h.tap("j", "j");
+        h.advance(Duration::from_secs(5));
+
+        assert_eq!(h.position(), "[2/40]");
+    }
+
+    #[test]
+    fn losing_focus_while_a_key_is_held_stops_the_repeat() {
+        let (_fx, mut h) = repeating();
+
+        h.press(&key("j", "j"));
+        h.viewer.keyboard_left();
+        h.advance(Duration::from_secs(5));
+
+        assert_eq!(h.position(), "[2/40]");
+    }
 }
