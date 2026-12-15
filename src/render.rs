@@ -656,10 +656,7 @@ pub fn draw(
     background: Background,
     upscaling: Upscaling,
 ) {
-    match background {
-        Background::Solid(color) => canvas.fill(color),
-        Background::Checks => canvas.fill(Rgb::default()),
-    }
+    fill_background(canvas, background);
     let Some(texture) = image else {
         return;
     };
@@ -698,10 +695,7 @@ pub fn draw_vector(
 ) {
     use resvg::tiny_skia::{Pixmap, Transform};
 
-    match background {
-        Background::Solid(color) => canvas.fill(color),
-        Background::Checks => canvas.fill(Rgb::default()),
-    }
+    fill_background(canvas, background);
     let size = tree.size().to_int_size();
     let image = Size::new(size.width(), size.height());
     let Some(placement) = Placement::new(view, image) else {
@@ -749,6 +743,15 @@ pub fn draw_vector(
             }
         }
     });
+}
+
+/// Fills the frame with the color behind the image; the chequerboard is
+/// drawn with the image, under its pixels only.
+fn fill_background(canvas: &mut Canvas, background: Background) {
+    match background {
+        Background::Solid(color) => canvas.fill(color),
+        Background::Checks => canvas.fill(Rgb::default()),
+    }
 }
 
 /// The chequerboard texel under quad point `lx`, `ly`: 8 pixel squares of
