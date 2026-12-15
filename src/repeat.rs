@@ -5,8 +5,8 @@
 //! exists. A released key therefore never repeats, whatever order events
 //! arrive in, even when the viewer lags behind the compositor.
 //!
-//! The event loop feeds events in, arms one timer for [`KeyRepeat::deadline`],
-//! and calls [`KeyRepeat::poll`] when it fires.
+//! The viewer feeds events in and calls [`KeyRepeat::poll`] once
+//! [`KeyRepeat::deadline`] has passed.
 
 use std::time::{Duration, Instant};
 

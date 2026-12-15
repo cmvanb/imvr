@@ -144,7 +144,6 @@ impl Source {
 pub struct RequestId(u64);
 
 impl RequestId {
-    /// The id after this one.
     pub fn next(self) -> Self {
         Self(self.0 + 1)
     }

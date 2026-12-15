@@ -21,6 +21,7 @@ mod render;
 mod repeat;
 mod text;
 mod types;
+mod viewer;
 mod viewport;
 mod window;
 
@@ -107,17 +108,19 @@ fn run() -> anyhow::Result<ExitCode> {
     }
 
     let list_at_exit = options.list_files_at_exit;
-    let remaining = app::run(app::Startup {
-        options,
-        aliases: config.aliases,
-        binds,
-        playlist: list,
-        start: cli.start,
-        commands: cli.commands,
-        stdin_data,
-        paths_from_stdin: role == StdinRole::PathList,
-        app_id: cli.app_id.unwrap_or_else(|| "imvr".to_owned()),
-    })?;
+    let remaining = app::run(
+        viewer::Startup {
+            options,
+            aliases: config.aliases,
+            binds,
+            playlist: list,
+            start: cli.start,
+            commands: cli.commands,
+            stdin_data,
+            paths_from_stdin: role == StdinRole::PathList,
+        },
+        cli.app_id.unwrap_or_else(|| "imvr".to_owned()),
+    )?;
     if list_at_exit {
         for entry in remaining {
             println!("{entry}");
