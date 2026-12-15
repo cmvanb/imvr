@@ -24,6 +24,15 @@ pub enum KeyParseError {
     LegacyShift(String),
 }
 
+/// A bind that cannot be added.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum BindError {
+    #[error("invalid key combination '{keys}': {reason}")]
+    Invalid { keys: String, reason: KeyParseError },
+    #[error("key combination '{keys}' conflicts with an existing bind")]
+    Conflict { keys: String },
+}
+
 /// Modifier keys held during a key press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Modifiers {
@@ -71,14 +80,7 @@ pub fn describe_key(modifiers: Modifiers, keysym_name: &str) -> Option<String> {
 /// A bind's keys in the order they must be pressed, each a key
 /// description as produced by [`describe_key`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeySequence(Vec<String>);
-
-impl KeySequence {
-    /// The key descriptions in press order.
-    pub fn keys(&self) -> &[String] {
-        &self.0
-    }
-}
+struct KeySequence(Vec<String>);
 
 impl FromStr for KeySequence {
     type Err = KeyParseError;
@@ -152,11 +154,6 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("<Shift+T>", "slideshow -1"),
 ];
 
-/// A bind that cannot be added because it overlaps an existing one.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("key combination conflicts with existing bind")]
-pub struct BindConflict;
-
 #[derive(Debug, Default)]
 struct Node {
     key: String,
@@ -203,31 +200,34 @@ impl Binds {
         let mut binds = Self::new();
         for (keys, commands) in DEFAULT_BINDS {
             // The table is fixed and conflict-free; a test asserts that.
-            if let Ok(keys) = keys.parse() {
-                let _ = binds.bind(&keys, commands);
-            }
+            let _ = binds.bind(keys, commands);
         }
         binds
     }
 
-    /// Binds `keys` to `commands`, replacing any commands already bound to
-    /// exactly these keys. `commands` may hold several commands separated
-    /// by `;`, outside quotes and not escaped with `\`.
-    pub fn bind(&mut self, keys: &KeySequence, commands: &str) -> Result<(), BindConflict> {
-        self.unbind(keys);
+    /// Binds `keys`, in bind syntax, to `commands`, replacing any commands
+    /// already bound to exactly these keys. `commands` may hold several
+    /// commands separated by `;`, outside quotes and not escaped with `\`.
+    /// Empty `commands` remove the bind.
+    pub fn bind(&mut self, keys: &str, commands: &str) -> Result<(), BindError> {
+        let sequence: KeySequence = keys.parse().map_err(|reason| BindError::Invalid {
+            keys: keys.to_owned(),
+            reason,
+        })?;
+        self.root.unbind(&sequence.0);
         for command in split_commands(commands) {
-            self.add(keys.keys(), command)?;
+            if !self.add(&sequence.0, command) {
+                return Err(BindError::Conflict {
+                    keys: keys.to_owned(),
+                });
+            }
         }
         Ok(())
     }
 
-    /// Removes the commands bound to exactly `keys`. Longer binds that
-    /// start with `keys` stay bound.
-    pub fn unbind(&mut self, keys: &KeySequence) {
-        self.root.unbind(keys.keys());
-    }
-
-    fn add(&mut self, keys: &[String], command: &str) -> Result<(), BindConflict> {
+    /// Adds `command` to the bind for `keys`. Returns false if `keys` is a
+    /// prefix or an extension of another bind.
+    fn add(&mut self, keys: &[String], command: &str) -> bool {
         let mut node = &mut self.root;
         for (i, key) in keys.iter().enumerate() {
             let index = match node.children.iter().position(|c| &c.key == key) {
@@ -243,14 +243,14 @@ impl Binds {
             node = &mut node.children[index];
             let last = i + 1 == keys.len();
             match &mut node.commands {
-                Some(_) if !last => return Err(BindConflict),
+                Some(_) if !last => return false,
                 Some(commands) => commands.push(command.to_owned()),
-                None if last && !node.children.is_empty() => return Err(BindConflict),
+                None if last && !node.children.is_empty() => return false,
                 None if last => node.commands = Some(vec![command.to_owned()]),
                 None => {}
             }
         }
-        Ok(())
+        true
     }
 
     /// Feeds one key description, as from [`describe_key`], to the
@@ -288,14 +288,10 @@ impl Binds {
 mod tests {
     use super::*;
 
-    fn keys(s: &str) -> KeySequence {
-        s.parse().unwrap()
-    }
-
     fn binds(table: &[(&str, &str)]) -> Binds {
         let mut binds = Binds::new();
         for (k, c) in table {
-            binds.bind(&keys(k), c).unwrap();
+            binds.bind(k, c).unwrap();
         }
         binds
     }
@@ -371,19 +367,24 @@ mod tests {
     #[test]
     fn binding_a_prefix_of_an_existing_bind_conflicts() {
         let mut b = binds(&[("gg", "goto 0")]);
-        assert_eq!(b.bind(&keys("g"), "next"), Err(BindConflict));
+        let err = b.bind("g", "next").unwrap_err();
+        assert!(matches!(err, BindError::Conflict { .. }), "{err:?}");
     }
 
     #[test]
     fn binding_an_extension_of_an_existing_bind_conflicts() {
         let mut b = binds(&[("g", "next")]);
-        assert_eq!(b.bind(&keys("gx"), "prev"), Err(BindConflict));
+        let err = b.bind("gx", "prev").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "key combination 'gx' conflicts with an existing bind"
+        );
     }
 
     #[test]
     fn conflicting_bind_leaves_the_existing_bind() {
         let mut b = binds(&[("g", "next")]);
-        let _ = b.bind(&keys("gx"), "prev");
+        let _ = b.bind("gx", "prev");
         assert_eq!(press(&mut b, "g"), commands(&["next"]));
     }
 
@@ -415,8 +416,7 @@ mod tests {
 
     #[test]
     fn unbinding_a_prefix_keeps_longer_binds() {
-        let mut b = binds(&[("gg", "goto 0")]);
-        b.unbind(&keys("g"));
+        let mut b = binds(&[("gg", "goto 0"), ("g", "")]);
         b.handle_key("g");
         assert_eq!(press(&mut b, "g"), commands(&["goto 0"]));
     }
@@ -430,14 +430,14 @@ mod tests {
     #[test]
     fn unbinding_a_sequence_frees_its_prefix_for_a_new_bind() {
         let mut b = binds(&[("gg", "goto 0"), ("gg", "")]);
-        assert_eq!(b.bind(&keys("g"), "next"), Ok(()));
+        assert_eq!(b.bind("g", "next"), Ok(()));
     }
 
     #[test]
     fn defaults_all_parse_and_bind_without_conflict() {
         let mut b = Binds::new();
         for (k, c) in DEFAULT_BINDS {
-            assert_eq!(b.bind(&keys(k), c), Ok(()), "{k}");
+            assert_eq!(b.bind(k, c), Ok(()), "{k}");
         }
     }
 
@@ -474,7 +474,7 @@ mod tests {
     }
 
     fn seq(s: &str) -> Vec<String> {
-        s.parse::<KeySequence>().unwrap().keys().to_vec()
+        s.parse::<KeySequence>().unwrap().0
     }
 
     #[test]

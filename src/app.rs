@@ -15,7 +15,7 @@ use crate::console::{Console, KeyOutcome};
 use crate::expand::{self, EXPAND_ERROR_TEXT, Snapshot, Template};
 use crate::image::{Image, ImageError, Loaded, Loader, RequestId, Source};
 use crate::ipc;
-use crate::keys::{self, Binds, KeySequence};
+use crate::keys::{self, Binds};
 use crate::playlist::{Arrival, Entry, Playlist, Recursion, StartOutcome};
 use crate::render::{self, Canvas, Texture};
 use crate::repeat::{KeyRepeat, RepeatRate};
@@ -692,14 +692,11 @@ impl App {
                 self.schedule_slideshow();
             }
             Command::Background(background) => self.options.background = background,
-            Command::Bind { keys, commands } => match keys.parse::<KeySequence>() {
-                Ok(sequence) => {
-                    if self.binds.bind(&sequence, &commands).is_err() {
-                        log(&format!("Bind conflict for {keys}"));
-                    }
+            Command::Bind { keys, commands } => {
+                if let Err(err) = self.binds.bind(&keys, &commands) {
+                    log(&err.to_string());
                 }
-                Err(err) => log(&err.to_string()),
-            },
+            }
         }
     }
 

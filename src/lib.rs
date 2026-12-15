@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use crate::cli::Invocation;
 use crate::config::{Config, Severity};
-use crate::keys::{Binds, KeyParseError, KeySequence};
+use crate::keys::{BindError, Binds, KeyParseError};
 use crate::playlist::{Playlist, Recursion, StdinRole};
 
 mod app;
@@ -87,14 +87,15 @@ fn run() -> anyhow::Result<ExitCode> {
         Binds::with_defaults()
     };
     for (keys, commands) in &config.binds {
-        match keys.parse::<KeySequence>() {
-            Ok(sequence) => {
-                if binds.bind(&sequence, commands).is_err() {
-                    anyhow::bail!("Key combination '{keys}' conflicts with an existing bind");
-                }
-            }
-            Err(err @ KeyParseError::LegacyShift(_)) => eprintln!("imvr: {err}"),
-            Err(err) => anyhow::bail!("Invalid key combination '{keys}': {err}"),
+        match binds.bind(keys, commands) {
+            Ok(()) => {}
+            Err(
+                err @ BindError::Invalid {
+                    reason: KeyParseError::LegacyShift(_),
+                    ..
+                },
+            ) => eprintln!("imvr: {err}"),
+            Err(err) => return Err(err.into()),
         }
     }
 

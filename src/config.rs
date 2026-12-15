@@ -783,8 +783,7 @@ mod tests {
         let config = Config::parse(include_str!("../tests/fixtures/user_config"));
         let mut binds = crate::keys::Binds::new();
         for (keys, commands) in &config.binds {
-            let keys: crate::keys::KeySequence = keys.parse().unwrap();
-            binds.bind(&keys, commands).unwrap();
+            binds.bind(keys, commands).unwrap();
         }
         assert_eq!(
             (config.options.suppress_default_binds, config.binds.len()),

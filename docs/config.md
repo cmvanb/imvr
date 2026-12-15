@@ -195,15 +195,15 @@ After an error, imvr exits with status 1.
 
 These bind problems stop imvr with status 1:
 
-- `imvr: Invalid key combination '<keys>': <reason>`
-- `imvr: Key combination '<keys>' conflicts with an existing bind`
+- `imvr: invalid key combination '<keys>': <reason>`
+- `imvr: key combination '<keys>' conflicts with an existing bind`
 
 A bind whose keys start with `<Shift+` and a lowercase letter, such as
 `<Shift+n>`, is the legacy syntax. imvr prints this warning, skips the
 entry, and starts:
 
 ```text
-imvr: '<Shift+n>' is the legacy bind syntax; <Shift+n> would now be <Shift+N>
+imvr: invalid key combination '<Shift+n>': '<Shift+n>' is the legacy bind syntax; <Shift+n> would now be <Shift+N>
 ```
 
 A config path that opens but fails to read, such as a directory, stops
