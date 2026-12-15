@@ -781,7 +781,7 @@ mod tests {
     #[test]
     fn user_config_binds_load_into_an_empty_table() {
         let config = Config::parse(include_str!("../tests/fixtures/user_config"));
-        let mut binds = crate::keys::Binds::new();
+        let mut binds = crate::keys::Binds::default();
         for (keys, commands) in &config.binds {
             binds.bind(keys, commands).unwrap();
         }

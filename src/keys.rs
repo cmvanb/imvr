@@ -121,7 +121,7 @@ impl FromStr for KeySequence {
 
 /// The built-in binds as (keys, commands) in bind syntax, in the order they
 /// are added. Not loaded when `suppress_default_binds` is set.
-pub const DEFAULT_BINDS: &[(&str, &str)] = &[
+const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("q", "quit"),
     ("<Left>", "prev"),
     ("<bracketleft>", "prev"),
@@ -190,14 +190,9 @@ pub struct Binds {
 }
 
 impl Binds {
-    /// An empty table with no binds.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// A table holding the built-in binds, [`DEFAULT_BINDS`].
     pub fn with_defaults() -> Self {
-        let mut binds = Self::new();
+        let mut binds = Self::default();
         for (keys, commands) in DEFAULT_BINDS {
             // The table is fixed and conflict-free; a test asserts that.
             let _ = binds.bind(keys, commands);
@@ -289,7 +284,7 @@ mod tests {
     use super::*;
 
     fn binds(table: &[(&str, &str)]) -> Binds {
-        let mut binds = Binds::new();
+        let mut binds = Binds::default();
         for (k, c) in table {
             binds.bind(k, c).unwrap();
         }
@@ -435,7 +430,7 @@ mod tests {
 
     #[test]
     fn defaults_all_parse_and_bind_without_conflict() {
-        let mut b = Binds::new();
+        let mut b = Binds::default();
         for (k, c) in DEFAULT_BINDS {
             assert_eq!(b.bind(k, c), Ok(()), "{k}");
         }
