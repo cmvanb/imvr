@@ -99,8 +99,7 @@ pub enum CliError {
     Height,
 }
 
-/// Parses arguments, without the program name, with the getopt string
-/// `frdxhvli:u:s:n:b:t:c:w:W:H:`.
+/// Parses arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocation, CliError> {
     use lexopt::Arg::{Long, Short, Value};
 
@@ -209,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn clustered_flags_and_attached_values_parse_like_getopt() {
+    fn clustered_flags_and_attached_values_parse() {
         let o = applied(&["-fx", "-t5"]);
         assert_eq!(
             (o.fullscreen, o.loop_input, o.slideshow_duration),
