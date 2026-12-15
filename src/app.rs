@@ -54,7 +54,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
             Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP])?,
             move |_, _, _| stop.stop(),
         )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        .map_err(|e| e.error)?;
     let window = Window::open(
         &WindowOptions {
             app_id: startup.app_id.clone(),
@@ -73,7 +73,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
                 app.on_loaded(loaded);
             }
         })
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        .map_err(|e| e.error)?;
 
     let ipc = match ipc::Server::bind(&ipc::socket_path(std::process::id())) {
         Ok((server, commands)) => {
@@ -84,7 +84,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
                         app.refresh();
                     }
                 })
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+                .map_err(|e| e.error)?;
             Some(server)
         }
         Err(err) => {
@@ -97,7 +97,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
         let paths = crate::playlist::spawn_path_reader(std::io::stdin());
         handle
             .insert_source(paths, |event, _, app: &mut App| app.on_stdin_path(event))
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            .map_err(|e| e.error)?;
     }
 
     handle
@@ -110,7 +110,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
                 TimeoutAction::ToDuration(MODIFIED_POLL)
             },
         )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        .map_err(|e| e.error)?;
 
     let mut app = App::new(
         startup,
