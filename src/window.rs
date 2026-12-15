@@ -57,18 +57,6 @@ pub struct WindowOptions {
     pub fullscreen: bool,
 }
 
-impl Default for WindowOptions {
-    fn default() -> Self {
-        WindowOptions {
-            app_id: "imvr".to_owned(),
-            title: "imvr".to_owned(),
-            width: 1280,
-            height: 720,
-            fullscreen: false,
-        }
-    }
-}
-
 /// Something that happened to the window, delivered in arrival order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowEvent {
@@ -279,11 +267,6 @@ impl Window {
         self.shell.buffer_size()
     }
 
-    /// Returns the current output scale.
-    pub fn scale(&self) -> Scale {
-        self.shell.scale
-    }
-
     /// Schedules a [`WindowEvent::Redraw`] for when the compositor is ready
     /// for a new frame. Repeated calls before that coalesce into one.
     pub fn request_redraw(&mut self) {
@@ -295,16 +278,6 @@ impl Window {
     /// does nothing before the compositor has configured the window.
     pub fn present(&mut self, draw: impl FnOnce(Frame<'_>)) -> Result<(), WindowError> {
         self.shell.present(draw)
-    }
-}
-
-impl std::fmt::Debug for Window {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Window")
-            .field("size", &self.size())
-            .field("scale", &self.scale())
-            .field("fullscreen", &self.is_fullscreen())
-            .finish_non_exhaustive()
     }
 }
 
