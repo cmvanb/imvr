@@ -60,7 +60,8 @@ Commands without arguments ignore any arguments given.
 
 Moves forward by `offset` images. The default is 1. A negative offset
 moves back. Movement wraps around either end of the list. If `loop_input`
-is false, wrapping exits imvr. Extra arguments are ignored.
+is false, a move past either end exits imvr, whatever the offset. Extra
+arguments are ignored.
 
 Switching images clears rotation and flip, and restarts the slideshow
 timer.

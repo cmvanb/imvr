@@ -227,26 +227,14 @@ impl Playlist {
     /// Moves the selection `delta` entries forward, or backward when
     /// negative, wrapping around either end, as `next` and `prev` do.
     pub fn step(&mut self, delta: i64) {
-        let len = self.entries.len() as i64;
+        let len = self.entries.len() as i128;
         if len == 0 || delta == 0 {
             return;
         }
-        let delta = if delta.unsigned_abs() > 1 {
-            delta % len
-        } else {
-            delta
-        };
-
         let previous = self.current;
-        let mut target = self.current as i64 + delta;
-        if target >= len {
-            target -= len;
-            self.wrapped = true;
-        } else if target < 0 {
-            target += len;
-            self.wrapped = true;
-        }
-        self.current = target as usize;
+        let target = self.current as i128 + i128::from(delta);
+        self.wrapped |= !(0..len).contains(&target);
+        self.current = target.rem_euclid(len) as usize;
         self.direction = if delta < 0 {
             Direction::Backward
         } else {
@@ -548,15 +536,18 @@ mod tests {
     }
 
     #[test]
-    fn large_steps_reduce_modulo_the_length() {
+    fn large_steps_wrap_modulo_the_length() {
         let mut playlist = playlist_of(3);
 
-        playlist.step(5);
-        assert_eq!(playlist.index(), 2);
+        playlist.step(2);
         assert!(!playlist.wrapped());
 
         playlist.step(-4);
         assert_eq!(playlist.index(), 1);
+        assert!(playlist.wrapped());
+
+        playlist.step(i64::MAX);
+        assert_eq!(playlist.index(), 2);
     }
 
     #[test]
