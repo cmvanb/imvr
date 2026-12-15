@@ -29,8 +29,8 @@ use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::xdg::window::{
     Window as XdgWindow, WindowConfigure, WindowDecorations, WindowHandler,
 };
-use smithay_client_toolkit::shm::slot::{Buffer, SlotPool};
-use smithay_client_toolkit::shm::{Shm, ShmHandler};
+use smithay_client_toolkit::shm::slot::{ActivateSlotError, Buffer, CreateBufferError, SlotPool};
+use smithay_client_toolkit::shm::{CreatePoolError, Shm, ShmHandler};
 use smithay_client_toolkit::{delegate_dispatch2, delegate_registry, registry_handlers};
 use wayland_client::globals::{BindError, GlobalError, registry_queue_init};
 use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
@@ -139,21 +139,20 @@ pub struct Frame<'a> {
 /// Why the window failed.
 #[derive(Debug, thiserror::Error)]
 pub enum WindowError {
-    /// No Wayland compositor to connect to.
-    #[error("cannot connect to the Wayland compositor: {0}")]
+    #[error("cannot connect to the Wayland compositor")]
     Connect(#[from] ConnectError),
-    /// The initial registry roundtrip failed.
-    #[error("cannot list Wayland globals: {0}")]
+    #[error("cannot list Wayland globals")]
     Globals(#[from] GlobalError),
-    /// The compositor lacks a protocol the window needs.
-    #[error("the compositor lacks a required protocol: {0}")]
+    #[error("the compositor lacks a required protocol")]
     MissingProtocol(#[from] BindError),
-    /// Shared memory for frame buffers could not be set up.
-    #[error("cannot allocate frame buffer: {0}")]
-    Buffer(#[from] std::io::Error),
-    /// The window could not join the event loop.
-    #[error("cannot register with the event loop: {0}")]
-    EventLoop(String),
+    #[error("cannot allocate frame buffers")]
+    Pool(#[from] CreatePoolError),
+    #[error("cannot allocate a frame buffer")]
+    Buffer(#[from] CreateBufferError),
+    #[error("cannot attach a frame buffer")]
+    Attach(#[from] ActivateSlotError),
+    #[error("cannot register with the event loop")]
+    EventLoop(#[from] calloop::Error),
 }
 
 /// The application state that owns the [`Window`].
@@ -211,8 +210,7 @@ impl Window {
         window.commit();
 
         let initial_size = (options.width.max(1), options.height.max(1));
-        let pool = SlotPool::new(initial_size.0 as usize * initial_size.1 as usize * 4, &shm)
-            .map_err(buffer_error)?;
+        let pool = SlotPool::new(initial_size.0 as usize * initial_size.1 as usize * 4, &shm)?;
 
         let shell = Shell {
             registry: RegistryState::new(&globals),
@@ -244,10 +242,10 @@ impl Window {
             events: VecDeque::new(),
         };
 
-        let (redraw_ping, ping_source) = make_ping()?;
+        let (redraw_ping, ping_source) = make_ping().map_err(calloop::Error::IoError)?;
         handle
             .insert_source(ping_source, |(), (), app: &mut A| deliver(app))
-            .map_err(|err| WindowError::EventLoop(err.error.to_string()))?;
+            .map_err(|err| err.error)?;
         handle
             .insert_source(
                 WaylandSource::new(conn, queue),
@@ -257,7 +255,7 @@ impl Window {
                     Ok(dispatched)
                 },
             )
-            .map_err(|err| WindowError::EventLoop(err.error.to_string()))?;
+            .map_err(|err| err.error)?;
 
         Ok(Window { shell, redraw_ping })
     }
@@ -426,7 +424,7 @@ impl Shell {
         }
         surface.damage_buffer(0, 0, to_i32(width), to_i32(height));
         surface.frame(&self.qh, FrameCallbackData(surface.clone()));
-        buffer.attach_to(surface).map_err(buffer_error)?;
+        buffer.attach_to(surface)?;
         self.window.commit();
         self.redraw.frame_pending = true;
         Ok(())
@@ -449,22 +447,15 @@ impl Shell {
         {
             return Ok(index);
         }
-        let (buffer, _) = self
-            .pool
-            .create_buffer(
-                to_i32(width),
-                to_i32(height),
-                to_i32(stride as u32),
-                wl_shm::Format::Xrgb8888,
-            )
-            .map_err(buffer_error)?;
+        let (buffer, _) = self.pool.create_buffer(
+            to_i32(width),
+            to_i32(height),
+            to_i32(stride as u32),
+            wl_shm::Format::Xrgb8888,
+        )?;
         self.buffers.push(buffer);
         Ok(self.buffers.len() - 1)
     }
-}
-
-fn buffer_error(err: impl std::fmt::Display) -> WindowError {
-    WindowError::Buffer(std::io::Error::other(err.to_string()))
 }
 
 fn to_i32(n: u32) -> i32 {

@@ -808,7 +808,7 @@ impl App {
             }
         });
         if let Err(err) = result {
-            log(&err.to_string());
+            log(&format!("{:#}", anyhow::Error::from(err)));
             self.signal.stop();
         }
     }
