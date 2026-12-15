@@ -429,26 +429,23 @@ mod tests {
         }
     }
 
-    /// Draws with `paint` on a white 200x100 frame and returns the frame.
-    fn paint(paint: impl FnOnce(&mut Canvas)) -> Vec<u8> {
+    /// Draws with `paint` on a white 200x100 frame and returns its rows.
+    fn paint(paint: impl FnOnce(&mut Canvas)) -> Vec<Vec<Rgb>> {
         let mut buf = vec![255u8; 200 * 100 * 4];
         let mut canvas = Canvas::new(&mut buf, 200, 100, 800).unwrap();
         paint(&mut canvas);
-        buf
+        (0..100)
+            .map(|y| (0..200).map(|x| canvas.pixel(x, y)).collect())
+            .collect()
     }
 
-    fn at(buf: &[u8], x: usize, y: usize) -> Rgb {
-        let i = y * 800 + x * 4;
-        Rgb {
-            r: buf[i + 2],
-            g: buf[i + 1],
-            b: buf[i],
-        }
+    fn column(frame: &[Vec<Rgb>], x: usize) -> Vec<Rgb> {
+        frame.iter().map(|row| row[x]).collect()
     }
 
     /// Colors of the right-most column, where short text never reaches.
-    fn right_edge(buf: &[u8]) -> Vec<Rgb> {
-        (0..100).map(|y| at(buf, 199, y)).collect()
+    fn right_edge(frame: &[Vec<Rgb>]) -> Vec<Rgb> {
+        column(frame, 199)
     }
 
     #[test]
@@ -479,7 +476,7 @@ mod tests {
         look.background_alpha = 195;
         let frame = paint(|c| draw_overlay(c, &font, &look, 1));
         assert_eq!(
-            at(&frame, 199, 0),
+            frame[0][199],
             Rgb {
                 r: 60,
                 g: 60,
@@ -505,11 +502,8 @@ mod tests {
     }
 
     /// The brightest red channel in the box, which only text can raise.
-    fn brightest(frame: &[u8], rows: std::ops::Range<usize>) -> u8 {
-        rows.flat_map(|y| (0..200).map(move |x| (x, y)))
-            .map(|(x, y)| at(frame, x, y).r)
-            .max()
-            .unwrap()
+    fn brightest(frame: &[Vec<Rgb>], rows: std::ops::Range<usize>) -> u8 {
+        frame[rows].iter().flatten().map(|p| p.r).max().unwrap()
     }
 
     #[test]
@@ -565,7 +559,7 @@ mod tests {
         let cursor_x = advance(&font, 1, ':') + cell;
         // Above the x-height, where `a` leaves the bar bare.
         let top_of_line = 100 - 33 + 1;
-        let probe = |x: f32| at(&frame, (x + cell / 2.0) as usize, top_of_line).r;
+        let probe = |x: f32| frame[top_of_line][(x + cell / 2.0) as usize].r;
         assert_eq!([probe(cursor_x - cell), probe(cursor_x)], [64, 160]);
     }
 }
