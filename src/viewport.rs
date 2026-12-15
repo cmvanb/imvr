@@ -226,7 +226,6 @@ impl Viewport {
             return;
         }
         if let Some(image) = image {
-            self.center(image);
             self.rescale(image, mode);
         }
     }
