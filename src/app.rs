@@ -87,7 +87,7 @@ pub fn run(startup: Startup) -> anyhow::Result<Vec<String>> {
             Some(server)
         }
         Err(err) => {
-            log(&err.to_string());
+            log(&format!("{:#}", anyhow::Error::from(err)));
             None
         }
     };

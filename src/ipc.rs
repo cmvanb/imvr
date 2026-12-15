@@ -23,7 +23,7 @@ pub enum IpcError {
     #[error("failed to start IPC thread")]
     Spawn(#[source] io::Error),
     /// No server accepted the connection at `path`.
-    #[error("failed to connect")]
+    #[error("failed to connect to {}", path.display())]
     Connect { path: PathBuf, source: io::Error },
     /// The command could not be written to the socket.
     #[error("failed to write")]
@@ -316,10 +316,15 @@ mod tests {
     }
 
     #[test]
-    fn send_without_server_fails_to_connect() {
+    fn send_without_server_fails_to_connect_naming_the_path() {
         let dir = tempfile::tempdir().unwrap();
-        let err = send(&dir.path().join("imvr-1.sock"), "next").unwrap_err();
+        let path = dir.path().join("imvr-1.sock");
+        let err = send(&path, "next").unwrap_err();
         assert!(matches!(err, IpcError::Connect { .. }), "{err:?}");
+        assert_eq!(
+            err.to_string(),
+            format!("failed to connect to {}", path.display())
+        );
     }
 
     #[test]

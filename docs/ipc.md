@@ -18,8 +18,8 @@ If `XDG_RUNTIME_DIR` is unset or empty, the path is `/tmp/imvr-PID.sock`.
 - If another live server answers on the path, imvr logs
   `another instance already listens on <path>`, leaves that socket alone,
   and runs without IPC.
-- If imvr fails to create the socket, it logs `failed to bind <path>` and
-  runs without IPC.
+- If imvr fails to create the socket, it logs
+  `failed to bind <path>: <reason>` and runs without IPC.
 
 ## Wire format
 
@@ -63,7 +63,7 @@ imvr-msg "$imvr_pid" open "'my photo.png'"
 | Command sent | none | 0 |
 | Fewer than two arguments | `Usage: <program> <pid> <command>` | 2 |
 | `pid` is not a number | `invalid pid: <pid>: <reason>` | 1 |
-| No socket for `pid` | `failed to connect: <reason>` | 1 |
+| No socket for `pid` | `failed to connect to <path>: <reason>` | 1 |
 | Write to the socket fails | `failed to write: <reason>` | 1 |
 
 `exec` commands get the viewer's process id in `$imvr_pid`. See
