@@ -78,17 +78,12 @@ pub struct Overlay<'a> {
 pub fn draw_overlay(canvas: &mut Canvas, font: &Font, overlay: &Overlay, ui_scale: u32) {
     let face = font.at_scale(ui_scale);
     let lines: Vec<&str> = overlay.text.lines().collect();
-    let text_height = (face.line_height * lines.len().max(1)) as i64;
-    let padding = i64::from(PADDING * ui_scale);
-    let y = match overlay.position {
-        OverlayPosition::Top => 0,
-        OverlayPosition::Bottom => i64::from(canvas.height()) - text_height - padding,
-    };
-    canvas.blend_rect(
-        0,
-        y,
-        i64::from(canvas.width()),
-        text_height + padding,
+    let y = draw_bar(
+        canvas,
+        &face,
+        ui_scale,
+        lines.len().max(1),
+        overlay.position,
         overlay.background_color,
         overlay.background_alpha,
     );
@@ -109,20 +104,18 @@ pub fn draw_overlay(canvas: &mut Canvas, font: &Font, overlay: &Overlay, ui_scal
 /// showing `:` and `input`, with a block cursor before byte `cursor`.
 pub fn draw_console(canvas: &mut Canvas, font: &Font, input: &str, cursor: usize, ui_scale: u32) {
     let face = font.at_scale(ui_scale);
-    let height = (f64::from(font.size * ui_scale) * 1.2) as i64;
-    let padding = i64::from(PADDING * ui_scale);
-    let top = i64::from(canvas.height()) - height - padding;
     let black = Rgb::default();
     let white = Rgb {
         r: 255,
         g: 255,
         b: 255,
     };
-    canvas.blend_rect(
-        0,
-        top,
-        i64::from(canvas.width()),
-        height + padding,
+    let top = draw_bar(
+        canvas,
+        &face,
+        ui_scale,
+        1,
+        OverlayPosition::Bottom,
         black,
         191,
     );
@@ -146,11 +139,31 @@ pub fn draw_console(canvas: &mut Canvas, font: &Font, input: &str, cursor: usize
     face.draw_line(canvas, x, top, after, white, 255);
 }
 
+/// Blends a bar across the window at `edge`, tall enough for `lines` lines
+/// of `face` and the padding below them, and returns the top of its first
+/// line.
+fn draw_bar(
+    canvas: &mut Canvas,
+    face: &Face,
+    ui_scale: u32,
+    lines: usize,
+    edge: OverlayPosition,
+    color: Rgb,
+    alpha: u8,
+) -> i64 {
+    let height = (face.line_height * lines) as i64 + i64::from(PADDING * ui_scale);
+    let top = match edge {
+        OverlayPosition::Top => 0,
+        OverlayPosition::Bottom => i64::from(canvas.height()) - height,
+    };
+    canvas.blend_rect(0, top, i64::from(canvas.width()), height, color, alpha);
+    top
+}
+
 /// The block character drawn as the console cursor.
 const CURSOR: char = '\u{2588}';
 
-/// Space below the overlay text, and below the console line, in pixels at
-/// scale 1.
+/// Space below the text of a bar, in pixels at scale 1.
 const PADDING: u32 = 5;
 
 /// A font that cannot be loaded.
@@ -529,19 +542,35 @@ mod tests {
         assert_eq!(lines, [0, 255]);
     }
 
+    const BAR: Rgb = Rgb {
+        r: 64,
+        g: 64,
+        b: 64,
+    };
+
     #[test]
-    fn console_bar_spans_width_at_bottom() {
+    fn console_bar_spans_width_at_bottom_with_padding_below_text() {
         let font = load("monospace");
         let frame = paint(|c| draw_console(c, &font, "", 0, 1));
-        let grey = Rgb {
-            r: 64,
-            g: 64,
-            b: 64,
-        };
-        // 24 points times 1.2, truncated, plus the padding.
-        let mut expected = vec![WHITE; 100 - 33];
-        expected.resize(100, grey);
+        let mut expected = vec![WHITE; 100 - line_height(&font, 1) - 5];
+        expected.resize(100, BAR);
         assert_eq!(right_edge(&frame), expected);
+    }
+
+    #[test]
+    fn console_line_fits_inside_the_bar() {
+        let font = load("monospace");
+        let frame = paint(|c| draw_console(c, &font, "", 0, 1));
+        let cursor_middle = advance(&font, 1, ':') + advance(&font, 1, CURSOR) / 2.0;
+        let cursor = Rgb {
+            r: 160,
+            g: 160,
+            b: 160,
+        };
+        let mut expected = vec![WHITE; 100 - line_height(&font, 1) - 5];
+        expected.resize(100 - 5, cursor);
+        expected.resize(100, BAR);
+        assert_eq!(column(&frame, cursor_middle as usize), expected);
     }
 
     #[test]
@@ -551,7 +580,7 @@ mod tests {
         let cell = advance(&font, 1, 'a');
         let cursor_x = advance(&font, 1, ':') + cell;
         // Above the x-height, where `a` leaves the bar bare.
-        let top_of_line = 100 - 33 + 1;
+        let top_of_line = 100 - line_height(&font, 1) - 5 + 1;
         let probe = |x: f32| frame[top_of_line][(x + cell / 2.0) as usize].r;
         assert_eq!([probe(cursor_x - cell), probe(cursor_x)], [64, 160]);
     }
