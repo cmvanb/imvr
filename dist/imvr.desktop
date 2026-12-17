@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=imvr
+GenericName=Image Viewer
+Comment=Image viewer for Wayland
+Exec=imvr %F
+Icon=multimedia-photo-viewer
+Terminal=false
+NoDisplay=true
+Categories=Graphics;2DGraphics;Viewer;
+Keywords=photo;picture;image;
+MimeType=image/png;image/apng;image/jpeg;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon;image/tiff;image/x-tga;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/qoi;image/vnd.radiance;image/svg+xml;image/jxl;image/heif;image/avif;
