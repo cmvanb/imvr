@@ -25,6 +25,22 @@ The binaries are:
 - `imvr`, the viewer.
 - `imvr-msg`, which sends a command to a running viewer.
 
+`dist/imvr.desktop` offers imvr to file managers and `xdg-open`.
+Packages install it to `/usr/share/applications/`.
+
+### Arch Linux
+
+`dist/arch/PKGBUILD` builds the `imvr-git` package from the latest commit
+on GitHub.
+The package holds the binaries, the desktop entry, and the docs.
+
+```sh
+cd dist/arch
+makepkg -si
+```
+
+### Run time
+
 imvr needs these at run time:
 
 - A Wayland compositor.
